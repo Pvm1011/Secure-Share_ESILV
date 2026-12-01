@@ -1,5 +1,7 @@
 /**
  * SCRUM-26 - Share links (FR-STO-06, FR-THR-05)
+ * SCRUM-27 - Revoke a link (FR-STO-07)
+ * SCRUM-28 - List my links (FR-STO-08)
  *
  * The owner of a clean file can create a link for someone who has no account:
  *  - the link expires after 1 to 30 days
@@ -160,6 +162,51 @@ export async function createLink (ownerId, fileId, options) {
     token,
     url: buildLinkUrl(token)
   }
+}
+
+/** Status of a link for its owner: active, revoked, expired or used up. */
+export function linkStatus (link, now = new Date()) {
+  if (link.revoked_at) return 'revoked'
+  if (new Date(link.expires_at) <= now) return 'expired'
+  if (link.max_downloads !== null && link.download_count >= link.max_downloads) return 'used up'
+  return 'active'
+}
+
+/**
+ * SCRUM-28 - Lists my links, newest first.
+ * By default only the links that still work (FR-STO-08: "active shares and links").
+ * With all = true, also the revoked, expired and used-up ones.
+ * The address of a link is never shown again: only its fingerprint is stored.
+ */
+export async function listLinks (ownerId, { all = false } = {}) {
+  const { rows } = await query(
+    `SELECT l.id, l.file_id, f.original_name AS file_name, l.expires_at, l.max_downloads,
+            l.download_count, l.revoked_at, l.created_at,
+            (l.password_hash IS NOT NULL) AS has_password
+     FROM share_links l
+     JOIN files f ON f.id = l.file_id
+     WHERE l.owner_id = $1
+     ORDER BY l.created_at DESC`,
+    [ownerId]
+  )
+  const links = rows.map(link => ({ ...link, status: linkStatus(link) }))
+  return all ? links : links.filter(link => link.status === 'active')
+}
+
+/**
+ * SCRUM-27 - Revokes one of my links. Access is refused right away (FR-STO-07).
+ * The link is kept (not deleted) so that the history stays and a later access
+ * to a revoked link can be detected (axis 4, FR-MON-04).
+ * Returns false if the link does not exist or is not mine.
+ */
+export async function revokeLink (ownerId, id) {
+  const { rows } = await query(
+    `UPDATE share_links SET revoked_at = COALESCE(revoked_at, now())
+     WHERE id = $1 AND owner_id = $2
+     RETURNING id`,
+    [id, ownerId]
+  )
+  return rows.length > 0
 }
 
 // ---------- Public side (no account needed)

@@ -14,6 +14,9 @@ import {
   createLink,
   getLinkInfo,
   downloadWithLink,
+  listLinks,
+  revokeLink,
+  linkStatus,
   initShareLinksTable,
   LinkError,
   DEFAULT_DAYS
@@ -322,5 +325,70 @@ describe('downloadWithLink', () => {
     dbAnswers([linkRow()], [{ download_count: 1 }])
     downloadFile.mockResolvedValueOnce(null)
     await expect(downloadWithLink(TOKEN)).rejects.toMatchObject({ status: 404 })
+  })
+})
+
+describe('linkStatus (SCRUM-28)', () => {
+  it('says if a link is active, revoked, expired or used up', () => {
+    expect(linkStatus(linkRow())).toBe('active')
+    expect(linkStatus(linkRow({ revoked_at: new Date() }))).toBe('revoked')
+    expect(linkStatus(linkRow({ expires_at: new Date(Date.now() - 1000) }))).toBe('expired')
+    expect(linkStatus(linkRow({ max_downloads: 1, download_count: 1 }))).toBe('used up')
+  })
+
+  it('says revoked first when several things are true', () => {
+    expect(linkStatus(linkRow({ revoked_at: new Date(), expires_at: new Date(0) }))).toBe('revoked')
+  })
+})
+
+describe('listLinks (SCRUM-28)', () => {
+  const rows = [
+    linkRow({ id: 'active-1' }),
+    linkRow({ id: 'revoked-1', revoked_at: new Date() }),
+    linkRow({ id: 'expired-1', expires_at: new Date(Date.now() - 1000) })
+  ]
+
+  it('returns only my active links by default', async () => {
+    dbAnswers(rows)
+    const links = await listLinks(OWNER)
+
+    expect(links.map(l => l.id)).toEqual(['active-1'])
+    expect(links[0].status).toBe('active')
+    expect(query.mock.calls[0][1]).toEqual([OWNER])
+  })
+
+  it('returns all my links with their status when asked', async () => {
+    dbAnswers(rows)
+    const links = await listLinks(OWNER, { all: true })
+    expect(links.map(l => l.status)).toEqual(['active', 'revoked', 'expired'])
+  })
+
+  it('never returns the address or the fingerprint of a link', async () => {
+    dbAnswers(rows)
+    await listLinks(OWNER)
+    const sql = query.mock.calls[0][0]
+    expect(sql).not.toContain('token_hash')
+    expect(sql).not.toContain('password_hash,')
+  })
+})
+
+describe('revokeLink (SCRUM-27)', () => {
+  const LINK_ID = 'b2c3d4e5-0000-4000-8000-0000000000aa'
+
+  it('revokes one of my links', async () => {
+    dbAnswers([{ id: LINK_ID }])
+    expect(await revokeLink(OWNER, LINK_ID)).toBe(true)
+    expect(query.mock.calls[0][0]).toContain('revoked_at = COALESCE(revoked_at, now())')
+    expect(query.mock.calls[0][1]).toEqual([LINK_ID, OWNER])
+  })
+
+  it('returns false when the link does not exist or is not mine', async () => {
+    dbAnswers([])
+    expect(await revokeLink(OWNER, LINK_ID)).toBe(false)
+  })
+
+  it('makes the link unusable right away (FR-STO-07)', async () => {
+    dbAnswers([linkRow({ revoked_at: new Date() })])
+    await expect(downloadWithLink(TOKEN)).rejects.toMatchObject({ status: 410 })
   })
 })

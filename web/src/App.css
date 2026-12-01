@@ -104,3 +104,12 @@ button.link {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.links {
+  margin-top: 40px;
+}
+
+.status.link-active { background: #2a8a3e33; }
+.status.link-revoked,
+.status.link-expired,
+.status.link-used-up { background: #8883; }

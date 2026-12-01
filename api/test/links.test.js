@@ -6,7 +6,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import express from 'express'
 import request from 'supertest'
 import router from '../src/routes/auto/links.route.js'
-import { createLink, getLinkInfo, downloadWithLink, LinkError } from '../src/services/link.service.js'
+import {
+  createLink,
+  listLinks,
+  revokeLink,
+  getLinkInfo,
+  downloadWithLink,
+  LinkError
+} from '../src/services/link.service.js'
 import { QuarantineError } from '../src/services/file.service.js'
 import { errorHandler } from '../src/utils/errorHandler.js'
 
@@ -15,6 +22,8 @@ vi.mock('../src/services/link.service.js', async (importOriginal) => {
   return {
     LinkError: original.LinkError,
     createLink: vi.fn(),
+    listLinks: vi.fn(),
+    revokeLink: vi.fn(),
     getLinkInfo: vi.fn(),
     downloadWithLink: vi.fn()
   }
@@ -23,6 +32,7 @@ vi.mock('../src/services/link.service.js', async (importOriginal) => {
 const FILE_ID = '3f2c1a9e-8b7d-4c6e-9f10-1234567890ab'
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000'
 const TOKEN = 'a'.repeat(43)
+const LINK_ID = 'b2c3d4e5-0000-4000-8000-0000000000aa'
 
 const app = express()
 app.use(express.json())
@@ -36,6 +46,8 @@ beforeEach(() => {
   ))
   getLinkInfo.mockResolvedValue({ file_name: 'report.pdf', needs_password: false })
   downloadWithLink.mockResolvedValue({ name: 'report.txt', mimeType: 'text/plain', content: Buffer.from('hello') })
+  listLinks.mockResolvedValue([{ id: LINK_ID, file_name: 'report.pdf', status: 'active' }])
+  revokeLink.mockImplementation(async (_owner, id) => id === LINK_ID)
 })
 
 describe('POST /api/files/:fileId/links', () => {
@@ -134,5 +146,51 @@ describe('POST /api/public/links/:token/download', () => {
     downloadWithLink.mockRejectedValueOnce(new LinkError(410, 'This link has reached its download limit'))
     const res = await request(app).post(`/api/public/links/${TOKEN}/download`)
     expect(res.status).toBe(410)
+  })
+})
+
+describe('GET /api/links (SCRUM-28)', () => {
+  it('returns my active links', async () => {
+    const res = await request(app).get('/api/links')
+    expect(res.status).toBe(200)
+    expect(res.body.links).toHaveLength(1)
+    expect(listLinks).toHaveBeenCalledWith('demo-user', { all: false })
+  })
+
+  it('returns all my links with ?all=true', async () => {
+    const res = await request(app).get('/api/links?all=true')
+    expect(res.status).toBe(200)
+    expect(listLinks).toHaveBeenCalledWith('demo-user', { all: true })
+  })
+
+  it('returns 500 when the database fails', async () => {
+    listLinks.mockRejectedValueOnce(new Error('db down'))
+    const res = await request(app).get('/api/links')
+    expect(res.status).toBe(500)
+  })
+})
+
+describe('DELETE /api/links/:linkId (SCRUM-27)', () => {
+  it('revokes a link and returns 204', async () => {
+    const res = await request(app).delete(`/api/links/${LINK_ID}`)
+    expect(res.status).toBe(204)
+    expect(revokeLink).toHaveBeenCalledWith('demo-user', LINK_ID)
+  })
+
+  it('returns 404 for an unknown link', async () => {
+    const res = await request(app).delete(`/api/links/${UNKNOWN_ID}`)
+    expect(res.status).toBe(404)
+  })
+
+  it('returns 404 for an id that is not a UUID, without calling the service', async () => {
+    const res = await request(app).delete('/api/links/123')
+    expect(res.status).toBe(404)
+    expect(revokeLink).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the database fails', async () => {
+    revokeLink.mockRejectedValueOnce(new Error('db down'))
+    const res = await request(app).delete(`/api/links/${LINK_ID}`)
+    expect(res.status).toBe(500)
   })
 })
