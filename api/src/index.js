@@ -13,6 +13,7 @@ import { getMasterKey } from './utils/crypto.js'
 import { initScansTable } from './services/scan.repository.js'
 import { resumePendingScans } from './services/scan.queue.js'
 import { initShareLinksTable } from './services/link.service.js'
+import { initFileSharesTable } from './services/share.service.js'
 
 const PORT = process.env.PORT || 3000
 
@@ -31,6 +32,7 @@ async function initWithRetry (retries = 15) {
       await initDb()
       await initScansTable()
       await initShareLinksTable()
+      await initFileSharesTable()
       await ensureBucket()
       console.log('[init] database and storage ready')
 
