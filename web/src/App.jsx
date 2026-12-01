@@ -1,4 +1,4 @@
-// SecureShare - My files page (upload, download, rename, delete)
+// SecureShare - My files page (folders, upload, download, rename, move, delete)
 import { useEffect, useState } from 'react'
 import './App.css'
 
@@ -9,7 +9,9 @@ const MAX_FILES = 10
 const STATUS_LABELS = {
   pending: 'Scan in progress',
   clean: 'Clean',
-  infected: 'Quarantined'
+  infected: 'Quarantined',
+  malicious: 'Quarantined',
+  suspicious: 'Quarantined'
 }
 
 function formatSize (bytes) {
@@ -28,25 +30,135 @@ async function readError (res) {
   }
 }
 
+async function api (path, options = {}) {
+  const res = await fetch(`${API_URL}${path}`, options)
+  if (!res.ok) {
+    const error = new Error(await readError(res))
+    error.status = res.status
+    throw error
+  }
+  return res.status === 204 ? null : res.json()
+}
+
+function jsonBody (method, data) {
+  return {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }
+}
+
+/** Returns the path from the root to a folder: [root child, ..., folder]. */
+function pathTo (folderId, allFolders) {
+  const path = []
+  let current = allFolders.find(f => f.id === folderId)
+  while (current) {
+    path.unshift(current)
+    const parentId = current.parent_id
+    current = allFolders.find(f => f.id === parentId)
+  }
+  return path
+}
+
 export default function App () {
+  const [currentFolder, setCurrentFolder] = useState(null) // null = root
+  const [allFolders, setAllFolders] = useState([])
   const [files, setFiles] = useState([])
   const [selected, setSelected] = useState([])
   const [message, setMessage] = useState(null)
   const [uploading, setUploading] = useState(false)
 
-  async function loadFiles () {
+  const subfolders = allFolders.filter(f => (f.parent_id ?? null) === currentFolder)
+  const breadcrumb = pathTo(currentFolder, allFolders)
+
+  function showError (err) {
+    setMessage({ type: 'error', text: err.message })
+  }
+
+  async function load (folderId = currentFolder) {
     try {
-      const res = await fetch(`${API_URL}/api/files`)
-      const data = await res.json()
-      setFiles(data.files || [])
-    } catch {
-      setMessage({ type: 'error', text: 'Cannot reach the API (is docker compose up running?)' })
+      const filter = folderId ?? 'root'
+      const [folderData, fileData] = await Promise.all([
+        api('/api/folders'),
+        api(`/api/files?folderId=${filter}`)
+      ])
+      setAllFolders(folderData.folders || [])
+      setFiles(fileData.files || [])
+    } catch (err) {
+      if (err.status === undefined) {
+        setMessage({ type: 'error', text: 'Cannot reach the API (is docker compose up running?)' })
+      } else {
+        showError(err)
+      }
     }
   }
 
   useEffect(() => {
-    loadFiles()
-  }, [])
+    load(currentFolder)
+  }, [currentFolder])
+
+  function openFolder (folderId) {
+    setMessage(null)
+    setCurrentFolder(folderId)
+  }
+
+  // ---------- Folders
+
+  async function handleCreateFolder () {
+    const name = window.prompt('Folder name:')
+    if (!name) return
+    try {
+      await api('/api/folders', jsonBody('POST', { name, parentId: currentFolder }))
+      setMessage({ type: 'success', text: `Folder "${name}" created.` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleRenameFolder (folder) {
+    const name = window.prompt('New folder name:', folder.name)
+    if (!name || name === folder.name) return
+    try {
+      await api(`/api/folders/${folder.id}`, jsonBody('PUT', { name }))
+      setMessage({ type: 'success', text: `Folder renamed to "${name}".` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleMoveFolder (folder, parentId) {
+    try {
+      await api(`/api/folders/${folder.id}`, jsonBody('PUT', { parentId: parentId || null }))
+      setMessage({ type: 'success', text: `Folder "${folder.name}" moved.` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleDeleteFolder (folder) {
+    if (!window.confirm(`Delete the folder "${folder.name}"?`)) return
+    try {
+      await api(`/api/folders/${folder.id}`, { method: 'DELETE' })
+    } catch (err) {
+      if (err.status !== 409) return showError(err)
+      const sure = window.confirm(
+        `"${folder.name}" is not empty. Delete it with all its subfolders and files? This cannot be undone.`
+      )
+      if (!sure) return
+      try {
+        await api(`/api/folders/${folder.id}?force=true`, { method: 'DELETE' })
+      } catch (forceErr) {
+        return showError(forceErr)
+      }
+    }
+    setMessage({ type: 'success', text: `Folder "${folder.name}" deleted.` })
+    await load()
+  }
+
+  // ---------- Files
 
   function handleSelect (event) {
     setSelected(Array.from(event.target.files))
@@ -71,19 +183,18 @@ export default function App () {
     }
 
     const form = new FormData()
+    if (currentFolder) form.append('folderId', currentFolder)
     selected.forEach(f => form.append('files', f))
 
     setUploading(true)
     try {
-      const res = await fetch(`${API_URL}/api/files`, { method: 'POST', body: form })
-      if (!res.ok) throw new Error(await readError(res))
-      const data = await res.json()
+      const data = await api('/api/files', { method: 'POST', body: form })
       setMessage({ type: 'success', text: `${data.files.length} file(s) uploaded.` })
       setSelected([])
       event.target.reset()
-      await loadFiles()
+      await load()
     } catch (err) {
-      setMessage({ type: 'error', text: err.message })
+      showError(err)
     } finally {
       setUploading(false)
     }
@@ -101,7 +212,7 @@ export default function App () {
       link.click()
       URL.revokeObjectURL(url)
     } catch (err) {
-      setMessage({ type: 'error', text: err.message })
+      showError(err)
     }
   }
 
@@ -109,64 +220,117 @@ export default function App () {
     const name = window.prompt('New name:', file.original_name)
     if (!name || name === file.original_name) return
     try {
-      const res = await fetch(`${API_URL}/api/files/${file.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name })
-      })
-      if (!res.ok) throw new Error(await readError(res))
+      await api(`/api/files/${file.id}`, jsonBody('PUT', { name }))
       setMessage({ type: 'success', text: `Renamed to "${name}".` })
-      await loadFiles()
+      await load()
     } catch (err) {
-      setMessage({ type: 'error', text: err.message })
+      showError(err)
+    }
+  }
+
+  async function handleMoveFile (file, folderId) {
+    try {
+      await api(`/api/files/${file.id}`, jsonBody('PUT', { folderId: folderId || null }))
+      setMessage({ type: 'success', text: `"${file.original_name}" moved.` })
+      await load()
+    } catch (err) {
+      showError(err)
     }
   }
 
   async function handleDelete (file) {
     if (!window.confirm(`Delete "${file.original_name}"? This cannot be undone.`)) return
     try {
-      const res = await fetch(`${API_URL}/api/files/${file.id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(await readError(res))
+      await api(`/api/files/${file.id}`, { method: 'DELETE' })
       setMessage({ type: 'success', text: `"${file.original_name}" deleted.` })
-      await loadFiles()
+      await load()
     } catch (err) {
-      setMessage({ type: 'error', text: err.message })
+      showError(err)
     }
   }
 
-  return (
-    <main className="page">
-      <h1>SecureShare</h1>
-      <h2>My files</h2>
+  /** Drop-down list to choose a destination folder. */
+  function MoveSelect ({ excludeId, onMove }) {
+    return (
+      <select
+        value=''
+        onChange={e => onMove(e.target.value === 'root' ? null : e.target.value)}
+        aria-label='Move to'
+      >
+        <option value='' disabled>Move to…</option>
+        <option value='root'>/ (root)</option>
+        {allFolders
+          .filter(f => f.id !== excludeId)
+          .map(f => (
+            <option key={f.id} value={f.id}>
+              {pathTo(f.id, allFolders).map(p => p.name).join(' / ')}
+            </option>
+          ))}
+      </select>
+    )
+  }
 
-      <form className="upload" onSubmit={handleUpload}>
-        <input type="file" multiple onChange={handleSelect} />
-        <button type="submit" disabled={uploading}>
-          {uploading ? 'Uploading...' : 'Upload'}
+  return (
+    <main className='page'>
+      <h1>SecureShare</h1>
+
+      <nav className='breadcrumb'>
+        <button type='button' className='link' onClick={() => openFolder(null)}>My files</button>
+        {breadcrumb.map(folder => (
+          <span key={folder.id}>
+            {' / '}
+            <button type='button' className='link' onClick={() => openFolder(folder.id)}>{folder.name}</button>
+          </span>
+        ))}
+      </nav>
+
+      <form className='upload' onSubmit={handleUpload}>
+        <input type='file' multiple onChange={handleSelect} />
+        <button type='submit' disabled={uploading}>
+          {uploading ? 'Uploading...' : 'Upload here'}
         </button>
-        <p className="hint">Up to {MAX_FILES} files, 32 MB max each.</p>
+        <button type='button' onClick={handleCreateFolder}>New folder</button>
+        <p className='hint'>Up to {MAX_FILES} files, 32 MB max each.</p>
       </form>
 
       {message && <p className={`message ${message.type}`}>{message.text}</p>}
 
-      {files.length === 0
-        ? <p className="empty">No files yet.</p>
+      {subfolders.length === 0 && files.length === 0
+        ? <p className='empty'>This folder is empty.</p>
         : (
-          <table className="files">
+          <table className='files'>
             <thead>
-              <tr><th>Name</th><th>Size</th><th>Status</th><th>Uploaded</th><th>Actions</th></tr>
+              <tr><th>Name</th><th>Size</th><th>Status</th><th>Date</th><th>Actions</th></tr>
             </thead>
             <tbody>
+              {subfolders.map(folder => (
+                <tr key={folder.id} className='folder-row'>
+                  <td>
+                    <button type='button' className='link' onClick={() => openFolder(folder.id)}>
+                      📁 {folder.name}
+                    </button>
+                  </td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>{new Date(folder.created_at).toLocaleString()}</td>
+                  <td className='actions'>
+                    <button type='button' onClick={() => handleRenameFolder(folder)}>Rename</button>
+                    <MoveSelect excludeId={folder.id} onMove={parentId => handleMoveFolder(folder, parentId)} />
+                    <button type='button' className='danger' onClick={() => handleDeleteFolder(folder)}>Delete</button>
+                  </td>
+                </tr>
+              ))}
               {files.map(f => (
                 <tr key={f.id}>
-                  <td>{f.original_name}</td>
+                  <td>📄 {f.original_name}</td>
                   <td>{formatSize(f.size_bytes)}</td>
                   <td><span className={`status ${f.scan_status}`}>{STATUS_LABELS[f.scan_status] || f.scan_status}</span></td>
                   <td>{new Date(f.created_at).toLocaleString()}</td>
-                  <td className="actions">
-                    <button type="button" onClick={() => handleDownload(f)}>Download</button>
-                    <button type="button" onClick={() => handleRename(f)}>Rename</button>
-                    <button type="button" className="danger" onClick={() => handleDelete(f)}>Delete</button>
+                  <td className='actions'>
+                    <button type='button' onClick={() => handleDownload(f)}>Download</button>
+                    <button type='button' onClick={() => handleRename(f)}>Rename</button>
+                    <MoveSelect onMove={folderId => handleMoveFile(f, folderId)} />
+                    <button type='button' className='danger' onClick={() => handleDelete(f)}>Delete</button>
                   </td>
                 </tr>
               ))}

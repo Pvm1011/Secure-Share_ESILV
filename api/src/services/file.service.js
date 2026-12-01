@@ -4,6 +4,7 @@
  * - SCRUM-14 (FR-STO-02): content encrypted (AES-256-GCM) before storage
  * - Download (FR-STO-09): decrypted on the fly, integrity checked with SHA-256
  * - Rename (PUT) and delete (FR-STO-04)
+ * - Folders (FR-STO-03): a file can be uploaded into a folder and moved
  *
  * Every function takes the owner id: a user can only see or change his own files.
  */
@@ -16,7 +17,7 @@ export const MAX_FILE_SIZE = 32 * 1024 * 1024 // 32 MB (VirusTotal free limit)
 export const MAX_FILES = 10 // files per upload
 export const MAX_NAME_LENGTH = 255
 
-const PUBLIC_COLUMNS = 'id, original_name, mime_type, size_bytes, scan_status, created_at'
+const PUBLIC_COLUMNS = 'id, original_name, mime_type, size_bytes, scan_status, folder_id, created_at'
 
 /** Thrown when a stored file does not match its original fingerprint. */
 export class IntegrityError extends Error {
@@ -52,7 +53,7 @@ export function validateFileName (name) {
 
 // CREATE ---------------------------------------------------------------
 
-export async function saveFile (ownerId, file) {
+export async function saveFile (ownerId, file, folderId = null) {
   const id = randomUUID()
   const storageKey = `${ownerId}/${id}`
 
@@ -63,12 +64,12 @@ export async function saveFile (ownerId, file) {
 
   const { rows } = await query(
     `INSERT INTO files (id, owner_id, original_name, mime_type, size_bytes, storage_key,
-                        enc_key, enc_iv, enc_tag, content_sha256)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                        enc_key, enc_iv, enc_tag, content_sha256, folder_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING ${PUBLIC_COLUMNS}`,
     [
       id, ownerId, file.originalname, file.mimetype, file.size, storageKey,
-      encrypted.wrappedKey, encrypted.iv, encrypted.tag, sha256(file.buffer)
+      encrypted.wrappedKey, encrypted.iv, encrypted.tag, sha256(file.buffer), folderId
     ]
   )
   return rows[0]
@@ -76,13 +77,28 @@ export async function saveFile (ownerId, file) {
 
 // READ -----------------------------------------------------------------
 
-export async function listFiles (ownerId) {
+/**
+ * Lists my files.
+ * folderId: undefined = all my files, null = files at the root, a UUID = files in that folder.
+ */
+export async function listFiles (ownerId, folderId) {
+  if (folderId === undefined) {
+    const { rows } = await query(
+      `SELECT ${PUBLIC_COLUMNS}
+       FROM files
+       WHERE owner_id = $1
+       ORDER BY created_at DESC`,
+      [ownerId]
+    )
+    return rows
+  }
+
   const { rows } = await query(
     `SELECT ${PUBLIC_COLUMNS}
      FROM files
-     WHERE owner_id = $1
+     WHERE owner_id = $1 AND folder_id IS NOT DISTINCT FROM $2
      ORDER BY created_at DESC`,
-    [ownerId]
+    [ownerId, folderId]
   )
   return rows
 }
@@ -142,6 +158,17 @@ export async function renameFile (ownerId, id, newName) {
      WHERE id = $1 AND owner_id = $2
      RETURNING ${PUBLIC_COLUMNS}`,
     [id, ownerId, newName.trim()]
+  )
+  return rows[0] || null
+}
+
+/** Moves one file into a folder (null = root). Returns the updated file, or null if not found. */
+export async function moveFile (ownerId, id, folderId) {
+  const { rows } = await query(
+    `UPDATE files SET folder_id = $3
+     WHERE id = $1 AND owner_id = $2
+     RETURNING ${PUBLIC_COLUMNS}`,
+    [id, ownerId, folderId]
   )
   return rows[0] || null
 }
