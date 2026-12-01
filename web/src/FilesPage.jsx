@@ -1,5 +1,5 @@
 // SecureShare - My files page (folders, upload, download, rename, move, delete, share links, my links,
-// share with a colleague, files shared with me)
+// share a file or a folder with a colleague, files and folders shared with me)
 // Shown after login (axis 1): every request to the API carries the login token.
 import { useEffect, useState } from 'react'
 import { callApi, jsonBody, formatSize, saveDownload } from './api.js'
@@ -41,6 +41,10 @@ export default function FilesPage ({ session, onLogout }) {
   const [links, setLinks] = useState([])
   const [shares, setShares] = useState([])
   const [sharedWithMe, setSharedWithMe] = useState([])
+  const [sharedFolders, setSharedFolders] = useState([])
+  // Browsing inside a folder shared with me: [{ id, name }, ...] from the shared folder down
+  const [sharedPath, setSharedPath] = useState([])
+  const [sharedContent, setSharedContent] = useState(null)
   const [showAllLinks, setShowAllLinks] = useState(false)
 
   const subfolders = allFolders.filter(f => (f.parent_id ?? null) === currentFolder)
@@ -65,6 +69,7 @@ export default function FilesPage ({ session, onLogout }) {
       setLinks(linkData.links || [])
       setShares(shareData.shares || [])
       setSharedWithMe(sharedData.files || [])
+      setSharedFolders(sharedData.folders || [])
     } catch (err) {
       if (err.status === undefined) {
         setMessage({ type: 'error', text: 'Cannot reach the API (is docker compose up running?)' })
@@ -250,11 +255,38 @@ export default function FilesPage ({ session, onLogout }) {
     }
   }
 
+  async function handleShareFolder (folder) {
+    const email = window.prompt(`Share the folder "${folder.name}" and everything inside with (email of a SecureShare user):`)
+    if (!email) return
+    try {
+      const data = await api(`/api/folders/${folder.id}/shares`, jsonBody('POST', { email }))
+      setMessage({ type: 'success', text: `Folder "${folder.name}" shared with ${data.share.recipient.username}. They can view and download what is inside.` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function openSharedFolder (path) {
+    setSharedPath(path)
+    if (path.length === 0) {
+      setSharedContent(null)
+      return
+    }
+    try {
+      setSharedContent(await api(`/api/shared-with-me/folders/${path[path.length - 1].id}`))
+    } catch (err) {
+      setSharedPath([])
+      setSharedContent(null)
+      showError(err)
+    }
+  }
+
   async function handleRevokeShare (share) {
-    if (!window.confirm(`Stop sharing "${share.file_name}" with ${share.recipient_email}?`)) return
+    if (!window.confirm(`Stop sharing "${share.item_name}" with ${share.recipient_email}?`)) return
     try {
       await api(`/api/shares/${share.id}`, { method: 'DELETE' })
-      setMessage({ type: 'success', text: `${share.recipient_email} can no longer access "${share.file_name}".` })
+      setMessage({ type: 'success', text: `${share.recipient_email} can no longer access "${share.item_name}".` })
       await load()
     } catch (err) {
       showError(err)
@@ -367,6 +399,7 @@ export default function FilesPage ({ session, onLogout }) {
                   <td>{new Date(folder.created_at).toLocaleString()}</td>
                   <td className='actions'>
                     <button type='button' onClick={() => handleRenameFolder(folder)}>Rename</button>
+                    <button type='button' onClick={() => handleShareFolder(folder)}>Share with user</button>
                     <MoveSelect excludeId={folder.id} onMove={parentId => handleMoveFolder(folder, parentId)} />
                     <button type='button' className='danger' onClick={() => handleDeleteFolder(folder)}>Delete</button>
                   </td>
@@ -408,44 +441,107 @@ export default function FilesPage ({ session, onLogout }) {
 
       <section className='links'>
         <h2>Shared with me</h2>
-        <p className='hint'>Files your colleagues shared with you. You can view and download them, not change them.</p>
-        {sharedWithMe.length === 0
-          ? <p className='empty'>Nobody shared a file with you yet.</p>
-          : (
-            <table className='files'>
-              <thead>
-                <tr><th>Name</th><th>Size</th><th>From</th><th>Shared on</th><th>Actions</th></tr>
-              </thead>
-              <tbody>
-                {sharedWithMe.map(f => (
-                  <tr key={f.id}>
-                    <td>📄 {f.original_name}</td>
-                    <td>{formatSize(f.size_bytes)}</td>
-                    <td>{f.owner_username}</td>
-                    <td>{new Date(f.shared_at).toLocaleString()}</td>
-                    <td className='actions'>
-                      <button type='button' onClick={() => handleDownloadShared(f)}>Download</button>
-                    </td>
-                  </tr>
+        <p className='hint'>Files and folders your colleagues shared with you. You can view and download them, not change them.</p>
+
+        {sharedPath.length > 0 && sharedContent
+          ? (
+            <>
+              <nav className='breadcrumb'>
+                <button type='button' className='link' onClick={() => openSharedFolder([])}>Shared with me</button>
+                {sharedPath.map((step, i) => (
+                  <span key={step.id}>
+                    {' / '}
+                    <button type='button' className='link' onClick={() => openSharedFolder(sharedPath.slice(0, i + 1))}>{step.name}</button>
+                  </span>
                 ))}
-              </tbody>
-            </table>
-            )}
+              </nav>
+              {sharedContent.folders.length === 0 && sharedContent.files.length === 0
+                ? <p className='empty'>This folder is empty.</p>
+                : (
+                  <table className='files'>
+                    <thead>
+                      <tr><th>Name</th><th>Size</th><th>Status</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                      {sharedContent.folders.map(folder => (
+                        <tr key={folder.id} className='folder-row'>
+                          <td>
+                            <button type='button' className='link' onClick={() => openSharedFolder([...sharedPath, { id: folder.id, name: folder.name }])}>
+                              📁 {folder.name}
+                            </button>
+                          </td>
+                          <td>—</td>
+                          <td>—</td>
+                          <td />
+                        </tr>
+                      ))}
+                      {sharedContent.files.map(f => (
+                        <tr key={f.id}>
+                          <td>📄 {f.original_name}</td>
+                          <td>{formatSize(f.size_bytes)}</td>
+                          <td><span className={`status ${f.scan_status}`}>{STATUS_LABELS[f.scan_status] || f.scan_status}</span></td>
+                          <td className='actions'>
+                            <button type='button' onClick={() => handleDownloadShared(f)} disabled={f.scan_status !== 'clean'}>Download</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  )}
+            </>
+            )
+          : sharedWithMe.length === 0 && sharedFolders.length === 0
+            ? <p className='empty'>Nobody shared anything with you yet.</p>
+            : (
+              <table className='files'>
+                <thead>
+                  <tr><th>Name</th><th>Size</th><th>From</th><th>Shared on</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                  {sharedFolders.map(folder => (
+                    <tr key={folder.id} className='folder-row'>
+                      <td>
+                        <button type='button' className='link' onClick={() => openSharedFolder([{ id: folder.id, name: folder.name }])}>
+                          📁 {folder.name}
+                        </button>
+                      </td>
+                      <td>—</td>
+                      <td>{folder.owner_username}</td>
+                      <td>{new Date(folder.shared_at).toLocaleString()}</td>
+                      <td className='actions'>
+                        <button type='button' onClick={() => openSharedFolder([{ id: folder.id, name: folder.name }])}>Open</button>
+                      </td>
+                    </tr>
+                  ))}
+                  {sharedWithMe.map(f => (
+                    <tr key={f.id}>
+                      <td>📄 {f.original_name}</td>
+                      <td>{formatSize(f.size_bytes)}</td>
+                      <td>{f.owner_username}</td>
+                      <td>{new Date(f.shared_at).toLocaleString()}</td>
+                      <td className='actions'>
+                        <button type='button' onClick={() => handleDownloadShared(f)}>Download</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              )}
       </section>
 
       <section className='links'>
         <h2>Shared with people</h2>
         {shares.length === 0
-          ? <p className='empty'>You have not shared any file with a colleague.</p>
+          ? <p className='empty'>You have not shared anything with a colleague.</p>
           : (
             <table className='files'>
               <thead>
-                <tr><th>File</th><th>With</th><th>Since</th><th>Actions</th></tr>
+                <tr><th>File or folder</th><th>With</th><th>Since</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {shares.map(share => (
                   <tr key={share.id}>
-                    <td>📄 {share.file_name}</td>
+                    <td>{share.type === 'folder' ? '📁' : '📄'} {share.item_name}</td>
                     <td>{share.recipient_username} ({share.recipient_email})</td>
                     <td>{new Date(share.created_at).toLocaleString()}</td>
                     <td className='actions'>
