@@ -43,6 +43,10 @@ const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000'
 
 const app = express()
 app.use(express.json())
+app.use((req, res, next) => {
+  req.user = { id: 'test-owner' }
+  next()
+})
 app.use(router)
 app.use(errorHandler)
 
@@ -73,7 +77,7 @@ describe('POST /api/files', () => {
     expect(res.body.files).toHaveLength(1)
     expect(res.body.files[0].original_name).toBe('hello.txt')
     expect(res.body.files[0].scan_status).toBe('pending')
-    expect(saveFile).toHaveBeenCalledWith('demo-user', expect.objectContaining({ originalname: 'hello.txt' }))
+    expect(saveFile).toHaveBeenCalledWith('test-owner', expect.objectContaining({ originalname: 'hello.txt' }))
   })
 
   it('uploads several files at once', async () => {
@@ -130,7 +134,7 @@ describe('GET /api/files', () => {
     expect(res.status).toBe(200)
     expect(Array.isArray(res.body.files)).toBe(true)
     expect(res.body.files).toHaveLength(1)
-    expect(listFiles).toHaveBeenCalledWith('demo-user')
+    expect(listFiles).toHaveBeenCalledWith('test-owner')
   })
 
   it('returns 500 when the database fails', async () => {
@@ -145,7 +149,7 @@ describe('GET /api/files/:id', () => {
     const res = await request(app).get(`/api/files/${ID}`)
     expect(res.status).toBe(200)
     expect(res.body.file.id).toBe(ID)
-    expect(getFile).toHaveBeenCalledWith('demo-user', ID)
+    expect(getFile).toHaveBeenCalledWith('test-owner', ID)
   })
 
   it('returns 404 for an unknown file', async () => {
@@ -194,7 +198,7 @@ describe('PUT /api/files/:id', () => {
     const res = await request(app).put(`/api/files/${ID}`).send({ name: 'new-name.pdf' })
     expect(res.status).toBe(200)
     expect(res.body.file.original_name).toBe('new-name.pdf')
-    expect(renameFile).toHaveBeenCalledWith('demo-user', ID, 'new-name.pdf')
+    expect(renameFile).toHaveBeenCalledWith('test-owner', ID, 'new-name.pdf')
   })
 
   it('returns 400 when the name is missing', async () => {
@@ -224,7 +228,7 @@ describe('DELETE /api/files/:id', () => {
   it('deletes a file and returns 204', async () => {
     const res = await request(app).delete(`/api/files/${ID}`)
     expect(res.status).toBe(204)
-    expect(deleteFile).toHaveBeenCalledWith('demo-user', ID)
+    expect(deleteFile).toHaveBeenCalledWith('test-owner', ID)
   })
 
   it('returns 404 for an unknown file', async () => {
@@ -242,9 +246,5 @@ describe('DELETE /api/files/:id', () => {
 describe('getOwnerId', () => {
   it('uses the logged-in user when there is one', () => {
     expect(getOwnerId({ user: { id: 'u-42' } })).toBe('u-42')
-  })
-
-  it('falls back to demo-user before login exists', () => {
-    expect(getOwnerId({})).toBe('demo-user')
   })
 })

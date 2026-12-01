@@ -22,7 +22,7 @@ vi.mock('../src/services/scan.queue.js', () => {
 
 const FILE_ID = '3f2b8c1e-9d4a-4e7b-8f6c-2a1b3c4d5e6f'
 
-function buildApp (user) {
+function buildApp (user = { id: 'a1', role: 'admin' }) {
   const app = express()
   app.use(express.json())
 

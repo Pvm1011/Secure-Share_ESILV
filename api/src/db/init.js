@@ -6,6 +6,17 @@ import { query } from '../config/db.js'
 
 export async function initDb () {
   await query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      username TEXT UNIQUE NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin')),
+      two_factor_enabled BOOLEAN NOT NULL DEFAULT false,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `)
+  await query(`
     CREATE TABLE IF NOT EXISTS files (
       id             UUID PRIMARY KEY,
       owner_id       TEXT NOT NULL,

@@ -5,6 +5,7 @@
  * On start, it checks the MASTER_KEY, then creates the database tables
  * and the storage bucket.
  */
+import { signingKey } from './auth/session.js'
 import app from './app.js'
 import { initDb } from './db/init.js'
 import { ensureBucket } from './config/storage.js'
@@ -16,6 +17,7 @@ const PORT = process.env.PORT || 3000
 
 // SCRUM-14: never start without a valid encryption key
 try {
+  signingKey()
   getMasterKey()
 } catch (err) {
   console.error(`[init] ${err.message}`)

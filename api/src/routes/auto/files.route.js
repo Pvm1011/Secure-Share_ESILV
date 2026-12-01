@@ -29,12 +29,8 @@ const upload = multer({
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/**
- * TEMPORARY: login (axis 1) does not exist yet, so every file belongs
- * to "demo-user". When login is ready, req.user.id will be used instead.
- */
 export function getOwnerId (req) {
-  return req.user?.id ?? 'demo-user'
+  return req.user.id
 }
 
 function notFound (res) {
