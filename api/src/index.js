@@ -11,6 +11,7 @@ import { ensureBucket } from './config/storage.js'
 import { getMasterKey } from './utils/crypto.js'
 import { initScansTable } from './services/scan.repository.js'
 import { resumePendingScans } from './services/scan.queue.js'
+import { initShareLinksTable } from './services/link.service.js'
 
 const PORT = process.env.PORT || 3000
 
@@ -27,6 +28,7 @@ async function initWithRetry (retries = 15) {
     try {
       await initDb()
       await initScansTable()
+      await initShareLinksTable()
       await ensureBucket()
       console.log('[init] database and storage ready')
 

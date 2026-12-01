@@ -1,4 +1,5 @@
-// SecureShare - My files page (folders, upload, download, rename, move, delete)
+// SecureShare - My files page (folders, upload, download, rename, move, delete, share links)
+// and the public page /s/<token> opened by the people who receive a share link
 import { useEffect, useState } from 'react'
 import './App.css'
 
@@ -60,7 +61,7 @@ function pathTo (folderId, allFolders) {
   return path
 }
 
-export default function App () {
+function FilesPage () {
   const [currentFolder, setCurrentFolder] = useState(null) // null = root
   const [allFolders, setAllFolders] = useState([])
   const [files, setFiles] = useState([])
@@ -238,6 +239,27 @@ export default function App () {
     }
   }
 
+  async function handleShareLink (file) {
+    const days = window.prompt('The link expires after how many days? (1 to 30)', '7')
+    if (days === null) return
+    const password = window.prompt('Password for the link (at least 8 characters, leave empty for none):', '')
+    if (password === null) return
+    const maxDownloads = window.prompt('Maximum number of downloads (leave empty for no limit):', '')
+    if (maxDownloads === null) return
+
+    try {
+      const data = await api(`/api/files/${file.id}/links`, jsonBody('POST', {
+        expiresInDays: Number(days),
+        password: password || undefined,
+        maxDownloads: maxDownloads ? Number(maxDownloads) : undefined
+      }))
+      window.prompt('Copy this link now, it will not be shown again:', data.link.url)
+      setMessage({ type: 'success', text: `Share link created for "${file.original_name}".` })
+    } catch (err) {
+      showError(err)
+    }
+  }
+
   async function handleDelete (file) {
     if (!window.confirm(`Delete "${file.original_name}"? This cannot be undone.`)) return
     try {
@@ -329,6 +351,14 @@ export default function App () {
                   <td className='actions'>
                     <button type='button' onClick={() => handleDownload(f)}>Download</button>
                     <button type='button' onClick={() => handleRename(f)}>Rename</button>
+                    <button
+                      type='button'
+                      onClick={() => handleShareLink(f)}
+                      disabled={f.scan_status !== 'clean'}
+                      title={f.scan_status === 'clean' ? 'Create a share link' : 'Only clean files can be shared'}
+                    >
+                      Share link
+                    </button>
                     <MoveSelect onMove={folderId => handleMoveFile(f, folderId)} />
                     <button type='button' className='danger' onClick={() => handleDelete(f)}>Delete</button>
                   </td>
@@ -339,4 +369,82 @@ export default function App () {
           )}
     </main>
   )
+}
+
+/** Public page opened from a share link: /s/<token>. No account needed. */
+function SharedLinkPage ({ token }) {
+  const [info, setInfo] = useState(null)
+  const [password, setPassword] = useState('')
+  const [message, setMessage] = useState(null)
+  const [downloading, setDownloading] = useState(false)
+
+  useEffect(() => {
+    api(`/api/public/links/${token}`)
+      .then(data => setInfo(data.link))
+      .catch(err => setMessage({ type: 'error', text: err.message }))
+  }, [token])
+
+  async function handleDownload (event) {
+    event.preventDefault()
+    setDownloading(true)
+    setMessage(null)
+    try {
+      const res = await fetch(`${API_URL}/api/public/links/${token}/download`, jsonBody('POST', {
+        password: password || undefined
+      }))
+      if (!res.ok) throw new Error(await readError(res))
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = info.file_name
+      link.click()
+      URL.revokeObjectURL(url)
+      setMessage({ type: 'success', text: 'Download started.' })
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  return (
+    <main className='page'>
+      <h1>SecureShare</h1>
+      <h2>A file was shared with you</h2>
+
+      {info && (
+        <form className='upload' onSubmit={handleDownload}>
+          <p className='shared-file'>
+            📄 <strong>{info.file_name}</strong> ({formatSize(info.size_bytes)})
+          </p>
+          <p className='hint'>
+            Available until {new Date(info.expires_at).toLocaleString()}
+            {info.downloads_left !== null && ` · ${info.downloads_left} download(s) left`}
+          </p>
+          {info.needs_password && (
+            <input
+              type='password'
+              placeholder='Password'
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              aria-label='Password'
+            />
+          )}
+          <button type='submit' disabled={downloading || !info.available}>
+            {downloading ? 'Downloading...' : 'Download'}
+          </button>
+          {!info.available && <p className='hint'>This file is being checked for viruses. Try again in a few minutes.</p>}
+        </form>
+      )}
+
+      {message && <p className={`message ${message.type}`}>{message.text}</p>}
+    </main>
+  )
+}
+
+export default function App () {
+  const match = window.location.pathname.match(/^\/s\/([A-Za-z0-9_-]+)$/)
+  if (match) return <SharedLinkPage token={match[1]} />
+  return <FilesPage />
 }
