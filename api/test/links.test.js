@@ -36,6 +36,11 @@ const LINK_ID = 'b2c3d4e5-0000-4000-8000-0000000000aa'
 
 const app = express()
 app.use(express.json())
+// In the real app, the authenticate middleware (axis 1) sets req.user from the login token
+app.use((req, res, next) => {
+  req.user = { id: 'test-owner' }
+  next()
+})
 app.use(router)
 app.use(errorHandler)
 
@@ -58,13 +63,13 @@ describe('POST /api/files/:fileId/links', () => {
 
     expect(res.status).toBe(201)
     expect(res.body.link.url).toContain('/s/')
-    expect(createLink).toHaveBeenCalledWith('demo-user', FILE_ID, { expiresInDays: 7, password: 'longenough', maxDownloads: 3 })
+    expect(createLink).toHaveBeenCalledWith('test-owner', FILE_ID, { expiresInDays: 7, password: 'longenough', maxDownloads: 3 })
   })
 
   it('works without any option', async () => {
     const res = await request(app).post(`/api/files/${FILE_ID}/links`)
     expect(res.status).toBe(201)
-    expect(createLink).toHaveBeenCalledWith('demo-user', FILE_ID, {})
+    expect(createLink).toHaveBeenCalledWith('test-owner', FILE_ID, {})
   })
 
   it('returns 404 for an unknown file', async () => {
@@ -154,13 +159,13 @@ describe('GET /api/links (SCRUM-28)', () => {
     const res = await request(app).get('/api/links')
     expect(res.status).toBe(200)
     expect(res.body.links).toHaveLength(1)
-    expect(listLinks).toHaveBeenCalledWith('demo-user', { all: false })
+    expect(listLinks).toHaveBeenCalledWith('test-owner', { all: false })
   })
 
   it('returns all my links with ?all=true', async () => {
     const res = await request(app).get('/api/links?all=true')
     expect(res.status).toBe(200)
-    expect(listLinks).toHaveBeenCalledWith('demo-user', { all: true })
+    expect(listLinks).toHaveBeenCalledWith('test-owner', { all: true })
   })
 
   it('returns 500 when the database fails', async () => {
@@ -174,7 +179,7 @@ describe('DELETE /api/links/:linkId (SCRUM-27)', () => {
   it('revokes a link and returns 204', async () => {
     const res = await request(app).delete(`/api/links/${LINK_ID}`)
     expect(res.status).toBe(204)
-    expect(revokeLink).toHaveBeenCalledWith('demo-user', LINK_ID)
+    expect(revokeLink).toHaveBeenCalledWith('test-owner', LINK_ID)
   })
 
   it('returns 404 for an unknown link', async () => {

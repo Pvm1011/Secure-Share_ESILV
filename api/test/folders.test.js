@@ -35,6 +35,11 @@ const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000'
 
 const app = express()
 app.use(express.json())
+// In the real app, the authenticate middleware (axis 1) sets req.user from the login token
+app.use((req, res, next) => {
+  req.user = { id: 'test-owner' }
+  next()
+})
 app.use(router)
 app.use(errorHandler)
 
@@ -54,7 +59,7 @@ describe('GET /api/folders', () => {
     const res = await request(app).get('/api/folders')
     expect(res.status).toBe(200)
     expect(Array.isArray(res.body.folders)).toBe(true)
-    expect(listFolders).toHaveBeenCalledWith('demo-user')
+    expect(listFolders).toHaveBeenCalledWith('test-owner')
   })
 
   it('returns 500 when the database fails', async () => {
@@ -97,7 +102,7 @@ describe('POST /api/folders', () => {
     const res = await request(app).post('/api/folders').send({ name: 'Invoices' })
     expect(res.status).toBe(201)
     expect(res.body.folder).toHaveProperty('id')
-    expect(createFolder).toHaveBeenCalledWith('demo-user', { name: 'Invoices', parentId: undefined })
+    expect(createFolder).toHaveBeenCalledWith('test-owner', { name: 'Invoices', parentId: undefined })
   })
 
   it('creates a subfolder', async () => {
@@ -125,13 +130,13 @@ describe('PUT /api/folders/:id', () => {
     const res = await request(app).put(`/api/folders/${ID}`).send({ name: 'Bills' })
     expect(res.status).toBe(200)
     expect(res.body.folder.name).toBe('Bills')
-    expect(updateFolder).toHaveBeenCalledWith('demo-user', ID, { name: 'Bills', parentId: undefined })
+    expect(updateFolder).toHaveBeenCalledWith('test-owner', ID, { name: 'Bills', parentId: undefined })
   })
 
   it('moves a folder', async () => {
     const res = await request(app).put(`/api/folders/${ID}`).send({ parentId: null })
     expect(res.status).toBe(200)
-    expect(updateFolder).toHaveBeenCalledWith('demo-user', ID, { name: undefined, parentId: null })
+    expect(updateFolder).toHaveBeenCalledWith('test-owner', ID, { name: undefined, parentId: null })
   })
 
   it('returns 404 for an unknown folder', async () => {
@@ -150,7 +155,7 @@ describe('DELETE /api/folders/:id', () => {
   it('deletes an empty folder and returns 204', async () => {
     const res = await request(app).delete(`/api/folders/${ID}`)
     expect(res.status).toBe(204)
-    expect(deleteFolder).toHaveBeenCalledWith('demo-user', ID, { force: false })
+    expect(deleteFolder).toHaveBeenCalledWith('test-owner', ID, { force: false })
   })
 
   it('returns 409 when the folder is not empty', async () => {
@@ -163,7 +168,7 @@ describe('DELETE /api/folders/:id', () => {
   it('deletes everything inside with ?force=true', async () => {
     const res = await request(app).delete(`/api/folders/${ID}?force=true`)
     expect(res.status).toBe(204)
-    expect(deleteFolder).toHaveBeenCalledWith('demo-user', ID, { force: true })
+    expect(deleteFolder).toHaveBeenCalledWith('test-owner', ID, { force: true })
   })
 
   it('returns 404 for an unknown folder', async () => {
