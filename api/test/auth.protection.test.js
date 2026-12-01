@@ -35,7 +35,9 @@ describe('private routes need a login token', () => {
     ['get', '/api/shares'],
     ['delete', `/api/shares/${ID}`],
     ['get', '/api/shared-with-me'],
-    ['get', `/api/shared-with-me/${ID}/download`]
+    ['get', `/api/shared-with-me/${ID}/download`],
+    ['post', `/api/folders/${ID}/shares`],
+    ['get', `/api/shared-with-me/folders/${ID}`]
   ]
 
   for (const [method, path] of requests) {

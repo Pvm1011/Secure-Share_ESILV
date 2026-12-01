@@ -8,9 +8,12 @@ import request from 'supertest'
 import router from '../src/routes/auto/shares.route.js'
 import {
   shareFile,
+  shareFolder,
   listMyShares,
   revokeShare,
   listSharedWithMe,
+  listFoldersSharedWithMe,
+  getSharedFolderContent,
   downloadSharedFile,
   ShareError
 } from '../src/services/share.service.js'
@@ -22,9 +25,12 @@ vi.mock('../src/services/share.service.js', async (importOriginal) => {
   return {
     ShareError: original.ShareError,
     shareFile: vi.fn(),
+    shareFolder: vi.fn(),
     listMyShares: vi.fn(),
     revokeShare: vi.fn(),
     listSharedWithMe: vi.fn(),
+    listFoldersSharedWithMe: vi.fn(),
+    getSharedFolderContent: vi.fn(),
     downloadSharedFile: vi.fn()
   }
 })
@@ -32,6 +38,7 @@ vi.mock('../src/services/share.service.js', async (importOriginal) => {
 const FILE_ID = '3f2c1a9e-8b7d-4c6e-9f10-1234567890ab'
 const SHARE_ID = 'c3c3c3c3-0000-4000-8000-000000000003'
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000'
+const FOLDER_ID = 'd4d4d4d4-0000-4000-8000-000000000004'
 
 const app = express()
 app.use(express.json())
@@ -51,6 +58,13 @@ beforeEach(() => {
   listMyShares.mockResolvedValue([{ id: SHARE_ID }])
   revokeShare.mockImplementation(async (_owner, id) => id === SHARE_ID)
   listSharedWithMe.mockResolvedValue([{ id: FILE_ID, original_name: 'report.pdf' }])
+  listFoldersSharedWithMe.mockResolvedValue([{ id: FOLDER_ID, name: 'Invoices' }])
+  shareFolder.mockImplementation(async (_owner, folderId, email) => (
+    folderId === FOLDER_ID ? { id: SHARE_ID, folder_name: 'Invoices', recipient: { email } } : null
+  ))
+  getSharedFolderContent.mockImplementation(async (_user, folderId) => (
+    folderId === FOLDER_ID ? { folder: { id: FOLDER_ID, name: 'Invoices' }, folders: [], files: [] } : null
+  ))
   downloadSharedFile.mockImplementation(async (_user, fileId) => (
     fileId === FILE_ID ? { name: 'report.txt', mimeType: 'text/plain', content: Buffer.from('hello') } : null
   ))
@@ -132,11 +146,13 @@ describe('DELETE /api/shares/:shareId', () => {
 })
 
 describe('GET /api/shared-with-me', () => {
-  it('returns the files shared with me', async () => {
+  it('returns the files and folders shared with me', async () => {
     const res = await request(app).get('/api/shared-with-me')
     expect(res.status).toBe(200)
     expect(res.body.files[0].original_name).toBe('report.pdf')
+    expect(res.body.folders[0].name).toBe('Invoices')
     expect(listSharedWithMe).toHaveBeenCalledWith('test-owner')
+    expect(listFoldersSharedWithMe).toHaveBeenCalledWith('test-owner')
   })
 
   it('returns 500 when the database fails', async () => {
@@ -171,5 +187,54 @@ describe('GET /api/shared-with-me/:fileId/download', () => {
   it('returns 403 when the file is no longer clean', async () => {
     downloadSharedFile.mockRejectedValueOnce(new QuarantineError('malicious'))
     expect((await request(app).get(`/api/shared-with-me/${FILE_ID}/download`)).status).toBe(403)
+  })
+})
+
+describe('POST /api/folders/:folderId/shares', () => {
+  it('shares a folder and returns 201', async () => {
+    const res = await request(app).post(`/api/folders/${FOLDER_ID}/shares`).send({ email: 'bob@example.test' })
+    expect(res.status).toBe(201)
+    expect(res.body.share.folder_name).toBe('Invoices')
+    expect(shareFolder).toHaveBeenCalledWith('test-owner', FOLDER_ID, 'bob@example.test')
+  })
+
+  it('returns 404 for an unknown folder', async () => {
+    const res = await request(app).post(`/api/folders/${UNKNOWN_ID}/shares`).send({ email: 'bob@example.test' })
+    expect(res.status).toBe(404)
+    expect(res.body.message).toBe('Folder not found')
+  })
+
+  it('returns 404 for an id that is not a UUID, without calling the service', async () => {
+    expect((await request(app).post('/api/folders/123/shares').send({})).status).toBe(404)
+    expect(shareFolder).not.toHaveBeenCalled()
+  })
+
+  it('returns 409 when the folder is already shared with this user', async () => {
+    shareFolder.mockRejectedValueOnce(new ShareError(409, 'This folder is already shared with this user'))
+    const res = await request(app).post(`/api/folders/${FOLDER_ID}/shares`).send({ email: 'bob@example.test' })
+    expect(res.status).toBe(409)
+  })
+})
+
+describe('GET /api/shared-with-me/folders/:folderId', () => {
+  it('shows what is inside a shared folder', async () => {
+    const res = await request(app).get(`/api/shared-with-me/folders/${FOLDER_ID}`)
+    expect(res.status).toBe(200)
+    expect(res.body.folder.name).toBe('Invoices')
+    expect(getSharedFolderContent).toHaveBeenCalledWith('test-owner', FOLDER_ID)
+  })
+
+  it('returns 404 when the folder is not shared with me', async () => {
+    expect((await request(app).get(`/api/shared-with-me/folders/${UNKNOWN_ID}`)).status).toBe(404)
+  })
+
+  it('returns 404 for an id that is not a UUID', async () => {
+    expect((await request(app).get('/api/shared-with-me/folders/123')).status).toBe(404)
+    expect(getSharedFolderContent).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the database fails', async () => {
+    getSharedFolderContent.mockRejectedValueOnce(new Error('db down'))
+    expect((await request(app).get(`/api/shared-with-me/folders/${FOLDER_ID}`)).status).toBe(500)
   })
 })
