@@ -1406,6 +1406,264 @@
           }
         },
         {
+          "name": "Create a second link (to revoke)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "const link = pm.response.json().link;",
+                  "pm.collectionVariables.set(\"revokeLinkId\", link.id);",
+                  "pm.collectionVariables.set(\"revokeToken\", link.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/files/{{shareFileId}}/links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "files",
+                "{{shareFileId}}",
+                "links"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expiresInDays\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List my active links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Contains the second link, not the used-up one\", function () {",
+                  "  const ids = pm.response.json().links.map(l => l.id);",
+                  "  pm.expect(ids).to.include(pm.collectionVariables.get(\"revokeLinkId\"));",
+                  "  pm.response.json().links.forEach(l => pm.expect(l.status).to.eql(\"active\"));",
+                  "});",
+                  "pm.test(\"Never shows the link address\", function () {",
+                  "  pm.response.json().links.forEach(l => pm.expect(l).to.not.have.property(\"token\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "links"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Revoke the second link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/links/{{revokeLinkId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "links",
+                "{{revokeLinkId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Public: revoked link is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 410\", function () {",
+                  "  pm.response.to.have.status(410);",
+                  "});",
+                  "pm.test(\"Says the link was revoked\", function () {",
+                  "  pm.expect(pm.response.json().message).to.include(\"revoked\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/links/{{revokeToken}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "links",
+                "{{revokeToken}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List my active links (revoked one is gone)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"No longer contains the revoked link\", function () {",
+                  "  const ids = pm.response.json().links.map(l => l.id);",
+                  "  pm.expect(ids).to.not.include(pm.collectionVariables.get(\"revokeLinkId\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/links",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "links"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List all my links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Shows the revoked link with its status\", function () {",
+                  "  const link = pm.response.json().links.find(l => l.id === pm.collectionVariables.get(\"revokeLinkId\"));",
+                  "  pm.expect(link.status).to.eql(\"revoked\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/links?all=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "links"
+              ],
+              "query": [
+                {
+                  "key": "all",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Revoke an unknown link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/links/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "links",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            }
+          }
+        },
+        {
           "name": "Clean up the shared file",
           "event": [
             {
@@ -1828,6 +2086,14 @@
     },
     {
       "key": "scanAttempts",
+      "value": ""
+    },
+    {
+      "key": "revokeLinkId",
+      "value": ""
+    },
+    {
+      "key": "revokeToken",
       "value": ""
     }
   ]

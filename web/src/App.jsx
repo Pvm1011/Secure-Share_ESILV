@@ -1,4 +1,4 @@
-// SecureShare - My files page (folders, upload, download, rename, move, delete, share links)
+// SecureShare - My files page (folders, upload, download, rename, move, delete, share links, my links)
 // and the public page /s/<token> opened by the people who receive a share link
 import { useEffect, useState } from 'react'
 import './App.css'
@@ -68,6 +68,8 @@ function FilesPage () {
   const [selected, setSelected] = useState([])
   const [message, setMessage] = useState(null)
   const [uploading, setUploading] = useState(false)
+  const [links, setLinks] = useState([])
+  const [showAllLinks, setShowAllLinks] = useState(false)
 
   const subfolders = allFolders.filter(f => (f.parent_id ?? null) === currentFolder)
   const breadcrumb = pathTo(currentFolder, allFolders)
@@ -79,12 +81,14 @@ function FilesPage () {
   async function load (folderId = currentFolder) {
     try {
       const filter = folderId ?? 'root'
-      const [folderData, fileData] = await Promise.all([
+      const [folderData, fileData, linkData] = await Promise.all([
         api('/api/folders'),
-        api(`/api/files?folderId=${filter}`)
+        api(`/api/files?folderId=${filter}`),
+        api(`/api/links${showAllLinks ? '?all=true' : ''}`)
       ])
       setAllFolders(folderData.folders || [])
       setFiles(fileData.files || [])
+      setLinks(linkData.links || [])
     } catch (err) {
       if (err.status === undefined) {
         setMessage({ type: 'error', text: 'Cannot reach the API (is docker compose up running?)' })
@@ -96,7 +100,7 @@ function FilesPage () {
 
   useEffect(() => {
     load(currentFolder)
-  }, [currentFolder])
+  }, [currentFolder, showAllLinks])
 
   function openFolder (folderId) {
     setMessage(null)
@@ -255,6 +259,18 @@ function FilesPage () {
       }))
       window.prompt('Copy this link now, it will not be shown again:', data.link.url)
       setMessage({ type: 'success', text: `Share link created for "${file.original_name}".` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleRevokeLink (link) {
+    if (!window.confirm(`Revoke the link to "${link.file_name}"? Nobody will be able to use it anymore.`)) return
+    try {
+      await api(`/api/links/${link.id}`, { method: 'DELETE' })
+      setMessage({ type: 'success', text: `Link to "${link.file_name}" revoked.` })
+      await load()
     } catch (err) {
       showError(err)
     }
@@ -367,6 +383,44 @@ function FilesPage () {
             </tbody>
           </table>
           )}
+
+      <section className='links'>
+        <h2>My share links</h2>
+        <label className='hint'>
+          <input
+            type='checkbox'
+            checked={showAllLinks}
+            onChange={e => setShowAllLinks(e.target.checked)}
+          />
+          {' '}Also show revoked, expired and used-up links
+        </label>
+
+        {links.length === 0
+          ? <p className='empty'>{showAllLinks ? 'No share links yet.' : 'No active share links.'}</p>
+          : (
+            <table className='files'>
+              <thead>
+                <tr><th>File</th><th>Expires</th><th>Downloads</th><th>Password</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {links.map(link => (
+                  <tr key={link.id}>
+                    <td>📄 {link.file_name}</td>
+                    <td>{new Date(link.expires_at).toLocaleString()}</td>
+                    <td>{link.download_count}{link.max_downloads !== null ? ` / ${link.max_downloads}` : ''}</td>
+                    <td>{link.has_password ? 'Yes' : 'No'}</td>
+                    <td><span className={`status link-${link.status.replace(' ', '-')}`}>{link.status}</span></td>
+                    <td className='actions'>
+                      {link.status === 'active' && (
+                        <button type='button' className='danger' onClick={() => handleRevokeLink(link)}>Revoke</button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+      </section>
     </main>
   )
 }
