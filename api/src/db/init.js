@@ -26,4 +26,22 @@ export async function initDb () {
       ADD COLUMN IF NOT EXISTS enc_tag        BYTEA,
       ADD COLUMN IF NOT EXISTS content_sha256 TEXT
   `)
+
+  // Folders (FR-STO-03). A folder can contain files and other folders.
+  // Deleting a folder deletes its subfolders (CASCADE).
+  await query(`
+    CREATE TABLE IF NOT EXISTS folders (
+      id          UUID PRIMARY KEY,
+      owner_id    TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      parent_id   UUID REFERENCES folders(id) ON DELETE CASCADE,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `)
+
+  // Each file can be stored in a folder (NULL = at the root)
+  await query(`
+    ALTER TABLE files
+      ADD COLUMN IF NOT EXISTS folder_id UUID REFERENCES folders(id) ON DELETE SET NULL
+  `)
 }

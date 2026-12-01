@@ -69,3 +69,27 @@
 .status.infected { background: #d3333333; }
 
 .empty { opacity: 0.7; }
+
+.breadcrumb {
+  margin: 8px 0 16px;
+  font-size: 1.05rem;
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.folder-row td:first-child {
+  font-weight: 600;
+}
+
+.actions select {
+  padding: 4px 6px;
+  font-size: 0.85rem;
+}
