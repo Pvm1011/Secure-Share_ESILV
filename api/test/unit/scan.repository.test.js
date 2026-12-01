@@ -92,9 +92,9 @@ describe('Scan repository', () => {
     expect(query.mock.calls[0][0]).toContain('JOIN files')
   })
 
-  it('lists only the dangerous files in quarantine', async () => {
+  it('lists the blocked files in quarantine', async () => {
     await listQuarantine()
 
-    expect(query.mock.calls[0][0]).toContain("IN ('malicious', 'suspicious')")
+    expect(query.mock.calls[0][0]).toContain("IN ('malicious', 'suspicious', 'error')")
   })
 })

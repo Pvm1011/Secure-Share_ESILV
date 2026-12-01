@@ -66,7 +66,7 @@ export async function listQuarantine () {
   const result = await query(
     `SELECT id, owner_id, original_name, mime_type, size_bytes, scan_status, created_at
      FROM files
-     WHERE scan_status IN ('malicious', 'suspicious')
+     WHERE scan_status IN ('malicious', 'suspicious', 'error')
      ORDER BY created_at DESC`
   )
 
