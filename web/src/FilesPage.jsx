@@ -1,4 +1,5 @@
-// SecureShare - My files page (folders, upload, download, rename, move, delete, share links, my links)
+// SecureShare - My files page (folders, upload, download, rename, move, delete, share links, my links,
+// share with a colleague, files shared with me)
 // Shown after login (axis 1): every request to the API carries the login token.
 import { useEffect, useState } from 'react'
 import { callApi, jsonBody, formatSize, saveDownload } from './api.js'
@@ -38,6 +39,8 @@ export default function FilesPage ({ session, onLogout }) {
   const [message, setMessage] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [links, setLinks] = useState([])
+  const [shares, setShares] = useState([])
+  const [sharedWithMe, setSharedWithMe] = useState([])
   const [showAllLinks, setShowAllLinks] = useState(false)
 
   const subfolders = allFolders.filter(f => (f.parent_id ?? null) === currentFolder)
@@ -50,14 +53,18 @@ export default function FilesPage ({ session, onLogout }) {
   async function load (folderId = currentFolder) {
     try {
       const filter = folderId ?? 'root'
-      const [folderData, fileData, linkData] = await Promise.all([
+      const [folderData, fileData, linkData, shareData, sharedData] = await Promise.all([
         api('/api/folders'),
         api(`/api/files?folderId=${filter}`),
-        api(`/api/links${showAllLinks ? '?all=true' : ''}`)
+        api(`/api/links${showAllLinks ? '?all=true' : ''}`),
+        api('/api/shares'),
+        api('/api/shared-with-me')
       ])
       setAllFolders(folderData.folders || [])
       setFiles(fileData.files || [])
       setLinks(linkData.links || [])
+      setShares(shareData.shares || [])
+      setSharedWithMe(sharedData.files || [])
     } catch (err) {
       if (err.status === undefined) {
         setMessage({ type: 'error', text: 'Cannot reach the API (is docker compose up running?)' })
@@ -231,6 +238,42 @@ export default function FilesPage ({ session, onLogout }) {
     }
   }
 
+  async function handleShareWithUser (file) {
+    const email = window.prompt(`Share "${file.original_name}" with (email of a SecureShare user):`)
+    if (!email) return
+    try {
+      const data = await api(`/api/files/${file.id}/shares`, jsonBody('POST', { email }))
+      setMessage({ type: 'success', text: `"${file.original_name}" shared with ${data.share.recipient.username}. They can view and download it.` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleRevokeShare (share) {
+    if (!window.confirm(`Stop sharing "${share.file_name}" with ${share.recipient_email}?`)) return
+    try {
+      await api(`/api/shares/${share.id}`, { method: 'DELETE' })
+      setMessage({ type: 'success', text: `${share.recipient_email} can no longer access "${share.file_name}".` })
+      await load()
+    } catch (err) {
+      showError(err)
+    }
+  }
+
+  async function handleDownloadShared (file) {
+    try {
+      const res = await callApi(`/api/shared-with-me/${file.id}/download`, {}, {
+        token: session.token,
+        onUnauthorized: onLogout,
+        raw: true
+      })
+      await saveDownload(res, file.original_name)
+    } catch (err) {
+      showError(err)
+    }
+  }
+
   async function handleRevokeLink (link) {
     if (!window.confirm(`Revoke the link to "${link.file_name}"? Nobody will be able to use it anymore.`)) return
     try {
@@ -346,6 +389,14 @@ export default function FilesPage ({ session, onLogout }) {
                     >
                       Share link
                     </button>
+                    <button
+                      type='button'
+                      onClick={() => handleShareWithUser(f)}
+                      disabled={f.scan_status !== 'clean'}
+                      title={f.scan_status === 'clean' ? 'Share with a SecureShare user' : 'Only clean files can be shared'}
+                    >
+                      Share with user
+                    </button>
                     <MoveSelect onMove={folderId => handleMoveFile(f, folderId)} />
                     <button type='button' className='danger' onClick={() => handleDelete(f)}>Delete</button>
                   </td>
@@ -354,6 +405,58 @@ export default function FilesPage ({ session, onLogout }) {
             </tbody>
           </table>
           )}
+
+      <section className='links'>
+        <h2>Shared with me</h2>
+        <p className='hint'>Files your colleagues shared with you. You can view and download them, not change them.</p>
+        {sharedWithMe.length === 0
+          ? <p className='empty'>Nobody shared a file with you yet.</p>
+          : (
+            <table className='files'>
+              <thead>
+                <tr><th>Name</th><th>Size</th><th>From</th><th>Shared on</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {sharedWithMe.map(f => (
+                  <tr key={f.id}>
+                    <td>📄 {f.original_name}</td>
+                    <td>{formatSize(f.size_bytes)}</td>
+                    <td>{f.owner_username}</td>
+                    <td>{new Date(f.shared_at).toLocaleString()}</td>
+                    <td className='actions'>
+                      <button type='button' onClick={() => handleDownloadShared(f)}>Download</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+      </section>
+
+      <section className='links'>
+        <h2>Shared with people</h2>
+        {shares.length === 0
+          ? <p className='empty'>You have not shared any file with a colleague.</p>
+          : (
+            <table className='files'>
+              <thead>
+                <tr><th>File</th><th>With</th><th>Since</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {shares.map(share => (
+                  <tr key={share.id}>
+                    <td>📄 {share.file_name}</td>
+                    <td>{share.recipient_username} ({share.recipient_email})</td>
+                    <td>{new Date(share.created_at).toLocaleString()}</td>
+                    <td className='actions'>
+                      <button type='button' className='danger' onClick={() => handleRevokeShare(share)}>Revoke</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+      </section>
 
       <section className='links'>
         <h2>My share links</h2>
