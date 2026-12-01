@@ -4,6 +4,7 @@
 import { useState } from "react";
 import FilesPage from './FilesPage.jsx'
 import SharedLinkPage from './SharedLinkPage.jsx'
+import SecurityPage from './SecurityPage.jsx'
 import { API_URL } from './api.js'
 import './Auth.css'
 
@@ -16,6 +17,7 @@ function AuthApp() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [session, setSession] = useState(null);
+  const [page, setPage] = useState("files");
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -63,12 +65,28 @@ function AuthApp() {
 
   function logout() {
     setSession(null);
+    setPage("files");
     setEmail("");
     setPassword("");
     setMessage("");
   }
 
-  if (session) return <FilesPage session={session} onLogout={logout} />
+  if (session) {
+    if (page === "security") {
+      return <SecurityPage session={session} onBack={() => setPage("files")} onLogout={logout} />;
+    }
+
+    return (
+      <>
+        {session.user.role === "admin" && (
+          <div className="admin-bar">
+            <button onClick={() => setPage("security")}>Security</button>
+          </div>
+        )}
+        <FilesPage session={session} onLogout={logout} />
+      </>
+    );
+  }
 
   return (
     <main className="app-shell">
