@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const router = Router()
 
 function requireAdmin (req, res, next) {
-  if (req.user && req.user.role !== 'admin') {
+  if (req.user?.role !== 'admin') {
     return res.status(403).json({
       error: true,
       message: 'Admin only'
