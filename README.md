@@ -29,6 +29,17 @@ Stop with `docker compose down`. The API runs on http://localhost:4000.
 
 Keep your `MASTER_KEY`: if you lose it, stored files can't be decrypted. Never commit `.env`.
 
+## Admin account
+
+There is no default admin. To get one:
+
+1. Create an account on http://localhost:3000
+2. Give it the admin role (replace the email):
+   ```bash
+   docker compose exec postgres psql -U secureshare -d secureshare -c "UPDATE users SET role = 'admin' WHERE email = 'you@example.com';"
+   ```
+3. Log out and log in again. A **Security** button appears above your files.
+
 ## Virus scan
 
 A new file is `pending` while it waits in the queue. Then:
@@ -41,11 +52,7 @@ Result: `clean`, `malicious`, `suspicious` or `error`. Only `clean` files can le
 
 In `.env`, `VIRUSTOTAL_UPLOAD=false` never sends file content, and `VIRUSTOTAL_DELAY_MS` sets the pause between calls (free plan: 4 per minute).
 
-To open the Security page, make your account admin, then log in again:
-
-```bash
-docker compose exec postgres psql -U secureshare -d secureshare -c "UPDATE users SET role = 'admin' WHERE email = 'you@example.com';"
-```
+Admins see the quarantine and the scan history on the Security page (see [Admin account](#admin-account)).
 
 ## API
 
