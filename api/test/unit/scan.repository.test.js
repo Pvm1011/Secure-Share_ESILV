@@ -6,7 +6,11 @@ import {
   saveScanResult,
   getPendingFileIds,
   listScans,
-  listQuarantine
+  listQuarantine,
+  getQuarantinedFile,
+  logAction,
+  deleteFileRow,
+  listActions
 } from '../../src/services/scan.repository.js'
 
 vi.mock('../../src/config/db.js', () => {
@@ -31,6 +35,7 @@ describe('Scan repository', () => {
     await initScansTable()
 
     expect(query.mock.calls[0][0]).toContain('CREATE TABLE IF NOT EXISTS scans')
+    expect(query.mock.calls[1][0]).toContain('CREATE TABLE IF NOT EXISTS quarantine_actions')
   })
 
   it('reads the file to scan by its id', async () => {
@@ -96,5 +101,47 @@ describe('Scan repository', () => {
     await listQuarantine()
 
     expect(query.mock.calls[0][0]).toContain("IN ('malicious', 'suspicious', 'error')")
+  })
+
+  it('reads a file with its status and storage key', async () => {
+    const file = {
+      id: 'file-1',
+      storage_key: 'key-1',
+      scan_status: 'malicious'
+    }
+    query.mockResolvedValue(rows([file]))
+
+    expect(await getQuarantinedFile('file-1')).toEqual(file)
+    expect(query.mock.calls[0][0]).toContain('storage_key')
+  })
+
+  it('logs an admin action with the file name', async () => {
+    const file = {
+      id: 'file-1',
+      original_name: 'rapport.pdf'
+    }
+
+    await logAction(file, 'delete', 'admin-1')
+
+    expect(query.mock.calls[0][0]).toContain('INSERT INTO quarantine_actions')
+    expect(query.mock.calls[0][1]).toEqual(['file-1', 'rapport.pdf', 'delete', 'admin-1'])
+  })
+
+  it('deletes the file row', async () => {
+    await deleteFileRow('file-1')
+
+    expect(query.mock.calls[0][0]).toContain('DELETE FROM files')
+    expect(query.mock.calls[0][1]).toEqual(['file-1'])
+  })
+
+  it('lists the admin actions with the admin email', async () => {
+    const action = {
+      id: 1,
+      admin_email: 'admin@example.com'
+    }
+    query.mockResolvedValue(rows([action]))
+
+    expect(await listActions()).toEqual([action])
+    expect(query.mock.calls[0][0]).toContain('LEFT JOIN users')
   })
 })

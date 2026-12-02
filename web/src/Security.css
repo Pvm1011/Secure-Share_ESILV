@@ -62,6 +62,20 @@
   background: #f3f4f6;
 }
 
+.security-button.danger {
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.security-button.danger:hover {
+  background: #fef2f2;
+}
+
+.security-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .security-message {
   padding: 10px 14px;
   border-radius: 6px;

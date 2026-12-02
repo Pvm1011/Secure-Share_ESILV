@@ -2,14 +2,35 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import express from 'express'
 import request from 'supertest'
 import router from '../src/routes/auto/scans.route.js'
-import { listScans, listQuarantine, getFileForScan } from '../src/services/scan.repository.js'
+import {
+  listScans,
+  listQuarantine,
+  getFileForScan,
+  getQuarantinedFile,
+  saveScanResult,
+  logAction,
+  deleteFileRow,
+  listActions
+} from '../src/services/scan.repository.js'
 import { enqueueScan, getQueueSize } from '../src/services/scan.queue.js'
+import { deleteObject } from '../src/config/storage.js'
 
 vi.mock('../src/services/scan.repository.js', () => {
   return {
     listScans: vi.fn(),
     listQuarantine: vi.fn(),
-    getFileForScan: vi.fn()
+    getFileForScan: vi.fn(),
+    getQuarantinedFile: vi.fn(),
+    saveScanResult: vi.fn(),
+    logAction: vi.fn(),
+    deleteFileRow: vi.fn(),
+    listActions: vi.fn()
+  }
+})
+
+vi.mock('../src/config/storage.js', () => {
+  return {
+    deleteObject: vi.fn()
   }
 })
 
@@ -147,5 +168,112 @@ describe('Scans API', () => {
     expect(scans.status).toBe(500)
     expect(quarantine.status).toBe(500)
     expect(rescan.status).toBe(500)
+  })
+})
+
+describe('Quarantine actions API', () => {
+  const blocked = {
+    id: FILE_ID,
+    original_name: 'rapport.pdf',
+    storage_key: 'key-1',
+    scan_status: 'malicious'
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('releases a file in quarantine and logs it', async () => {
+    getQuarantinedFile.mockResolvedValue(blocked)
+
+    const res = await request(buildApp()).post('/api/quarantine/' + FILE_ID + '/release')
+
+    expect(res.status).toBe(200)
+    expect(saveScanResult).toHaveBeenCalledWith(FILE_ID, expect.objectContaining({
+      status: 'clean',
+      source: 'admin'
+    }))
+    expect(logAction).toHaveBeenCalledWith(blocked, 'release', 'a1')
+  })
+
+  it('deletes a file in quarantine, from the storage too, and logs it', async () => {
+    getQuarantinedFile.mockResolvedValue(blocked)
+
+    const res = await request(buildApp()).delete('/api/quarantine/' + FILE_ID)
+
+    expect(res.status).toBe(204)
+    expect(deleteObject).toHaveBeenCalledWith('key-1')
+    expect(deleteFileRow).toHaveBeenCalledWith(FILE_ID)
+    expect(logAction).toHaveBeenCalledWith(blocked, 'delete', 'a1')
+  })
+
+  it('refuses a file that is not in quarantine', async () => {
+    const app = buildApp()
+
+    getQuarantinedFile.mockResolvedValue({ ...blocked, scan_status: 'clean' })
+    const release = await request(app).post('/api/quarantine/' + FILE_ID + '/release')
+
+    getQuarantinedFile.mockResolvedValue({ ...blocked, scan_status: 'pending' })
+    const remove = await request(app).delete('/api/quarantine/' + FILE_ID)
+
+    expect(release.status).toBe(409)
+    expect(remove.status).toBe(409)
+    expect(saveScanResult).not.toHaveBeenCalled()
+    expect(deleteObject).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
+  it('checks the file id and that the file exists', async () => {
+    const app = buildApp()
+
+    const badId = await request(app).delete('/api/quarantine/123')
+    getQuarantinedFile.mockResolvedValue(undefined)
+    const missing = await request(app).post('/api/quarantine/' + FILE_ID + '/release')
+
+    expect(badId.status).toBe(400)
+    expect(missing.status).toBe(404)
+  })
+
+  it('lists the admin actions', async () => {
+    const action = {
+      id: 1,
+      action: 'delete'
+    }
+    listActions.mockResolvedValue([action])
+
+    const res = await request(buildApp()).get('/api/quarantine/actions')
+
+    expect(res.status).toBe(200)
+    expect(res.body.actions).toEqual([action])
+  })
+
+  it('blocks users who are not admin', async () => {
+    const app = buildApp({ id: 'u1', role: 'user' })
+
+    const actions = await request(app).get('/api/quarantine/actions')
+    const release = await request(app).post('/api/quarantine/' + FILE_ID + '/release')
+    const remove = await request(app).delete('/api/quarantine/' + FILE_ID)
+
+    expect(actions.status).toBe(403)
+    expect(release.status).toBe(403)
+    expect(remove.status).toBe(403)
+    expect(getQuarantinedFile).not.toHaveBeenCalled()
+  })
+
+  it('passes errors to the error handler', async () => {
+    listActions.mockRejectedValue(new Error('database down'))
+    getQuarantinedFile.mockResolvedValue(blocked)
+    deleteObject.mockRejectedValue(new Error('storage down'))
+    saveScanResult.mockRejectedValue(new Error('database down'))
+    const app = buildApp()
+
+    const actions = await request(app).get('/api/quarantine/actions')
+    const release = await request(app).post('/api/quarantine/' + FILE_ID + '/release')
+    const remove = await request(app).delete('/api/quarantine/' + FILE_ID)
+
+    expect(actions.status).toBe(500)
+    expect(release.status).toBe(500)
+    expect(remove.status).toBe(500)
+    expect(deleteFileRow).not.toHaveBeenCalled()
   })
 })

@@ -11,7 +11,7 @@ Team CDOF2: Kenth-Ashley Dizon, Maxime Howiller, Dylan Youssouf, Pranav Mane.
 - **Accounts**: register and log in (JWT). Passwords need 12+ characters and are checked against Have I Been Pwned.
 - **Files**: upload (10 files max, 32 MB each), download, rename, delete, folders. Encrypted with AES-256-GCM.
 - **Sharing**: with another user (read-only) or with a link (expiration, optional password, download limit). Everything can be revoked.
-- **Virus scan**: every upload is scanned. Only clean files can be downloaded or shared. Admins see the quarantine on the Security page.
+- **Virus scan**: every upload is scanned. Only clean files can be downloaded or shared. Admins see the quarantine on the Security page and can rescan, release or delete a file.
 
 ## Run it
 
@@ -52,7 +52,7 @@ Result: `clean`, `malicious`, `suspicious` or `error`. Only `clean` files can le
 
 In `.env`, `VIRUSTOTAL_UPLOAD=false` never sends file content, and `VIRUSTOTAL_DELAY_MS` sets the pause between calls (free plan: 4 per minute).
 
-Admins see the quarantine and the scan history on the Security page (see [Admin account](#admin-account)).
+On the Security page (see [Admin account](#admin-account)), admins see the quarantine and the scan history. They can rescan, release (mark as clean) or delete a blocked file. Releases and deletions are logged with the admin and the date.
 
 ## API
 
@@ -65,7 +65,7 @@ Every route needs `Authorization: Bearer <token>`, except `/api/auth` and `/api/
 | Folders | `/api/folders`, `/api/folders/:folderId` |
 | Sharing | `/api/files/:fileId/shares`, `/api/folders/:folderId/shares`, `/api/shares`, `/api/shared-with-me` |
 | Links | `/api/files/:fileId/links`, `/api/links`, `/api/public/links/:token` |
-| Scans (admin) | `GET /api/scans`, `GET /api/quarantine`, `POST /api/scans/:fileId` |
+| Scans (admin) | `GET /api/scans`, `POST /api/scans/:fileId`, `GET /api/quarantine`, `POST /api/quarantine/:fileId/release`, `DELETE /api/quarantine/:fileId`, `GET /api/quarantine/actions` |
 
 Postman collection: [postman/](postman/). Run Register and Login first.
 
@@ -73,4 +73,4 @@ Postman collection: [postman/](postman/). Run Register and Login first.
 
 From `api/`: `npm ci`, `npm run lint`, `npm test -- --coverage`.
 
-External services are mocked, so tests run without Docker. The CI runs the same commands and fails under 80% coverage.
+External services are mocked, so tests run without Docker. The CI runs the same commands and fails under 80% coverage. It also lints and builds the site (`web/`: `npm ci`, `npm run lint`, `npm run build`).

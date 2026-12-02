@@ -13,6 +13,18 @@ export async function initScansTable () {
       scanned_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `)
+
+  // No foreign key on file_id: the trace must stay after the file is deleted
+  await query(`
+    CREATE TABLE IF NOT EXISTS quarantine_actions (
+      id          SERIAL PRIMARY KEY,
+      file_id     UUID NOT NULL,
+      file_name   TEXT NOT NULL,
+      action      TEXT NOT NULL CHECK (action IN ('release', 'delete')),
+      admin_id    TEXT NOT NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `)
 }
 
 export async function getFileForScan (fileId) {
@@ -68,6 +80,41 @@ export async function listQuarantine () {
      FROM files
      WHERE scan_status IN ('malicious', 'suspicious', 'error')
      ORDER BY created_at DESC`
+  )
+
+  return result.rows
+}
+
+export async function getQuarantinedFile (fileId) {
+  const result = await query(
+    `SELECT id, original_name, storage_key, scan_status
+     FROM files
+     WHERE id = $1`,
+    [fileId]
+  )
+
+  return result.rows[0]
+}
+
+export async function logAction (file, action, adminId) {
+  await query(
+    `INSERT INTO quarantine_actions (file_id, file_name, action, admin_id)
+     VALUES ($1, $2, $3, $4)`,
+    [file.id, file.original_name, action, adminId]
+  )
+}
+
+export async function deleteFileRow (fileId) {
+  await query('DELETE FROM files WHERE id = $1', [fileId])
+}
+
+export async function listActions () {
+  const result = await query(
+    `SELECT a.id, a.file_id, a.file_name, a.action, a.created_at, u.email AS admin_email
+     FROM quarantine_actions a
+     LEFT JOIN users u ON u.id::text = a.admin_id
+     ORDER BY a.created_at DESC
+     LIMIT 50`
   )
 
   return result.rows

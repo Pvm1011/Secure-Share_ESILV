@@ -1,5 +1,6 @@
 // SecureShare - Security page (axis 3), only for admins
-// Shows the files in quarantine, the scan queue and the scan history.
+// Shows the files in quarantine, the scan queue, the scan history and the admin actions.
+// An admin can rescan, release or delete a file in quarantine.
 import { useEffect, useState } from 'react'
 import { callApi, formatSize } from './api.js'
 import './Security.css'
@@ -18,7 +19,13 @@ const SOURCE_LABELS = {
   'file-type': 'Real type check',
   'virustotal-hash': 'VirusTotal (hash)',
   'virustotal-upload': 'VirusTotal (upload)',
-  scanner: 'Scanner'
+  scanner: 'Scanner',
+  admin: 'Admin'
+}
+
+const ACTION_LABELS = {
+  release: 'Released',
+  delete: 'Deleted'
 }
 
 function label (labels, value) {
@@ -49,18 +56,21 @@ export default function SecurityPage ({ session, onBack, onLogout }) {
   const [quarantine, setQuarantine] = useState([])
   const [scans, setScans] = useState([])
   const [waiting, setWaiting] = useState(0)
+  const [actions, setActions] = useState([])
   const [message, setMessage] = useState(null)
 
   async function load () {
     try {
-      const [quarantineData, scanData] = await Promise.all([
+      const [quarantineData, scanData, actionData] = await Promise.all([
         api('/api/quarantine'),
-        api('/api/scans')
+        api('/api/scans'),
+        api('/api/quarantine/actions')
       ])
 
       setQuarantine(quarantineData.files)
       setScans(scanData.scans)
       setWaiting(scanData.waiting)
+      setActions(actionData.actions)
     } catch (err) {
       setMessage({ type: 'error', text: err.message })
     }
@@ -70,6 +80,34 @@ export default function SecurityPage ({ session, onBack, onLogout }) {
     try {
       await api('/api/scans/' + file.id, { method: 'POST' })
       setMessage({ type: 'success', text: file.original_name + ' will be scanned again.' })
+      load()
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message })
+    }
+  }
+
+  async function release (file) {
+    if (!window.confirm('Release ' + file.original_name + '? It will be downloadable and shareable again.')) {
+      return
+    }
+
+    try {
+      await api('/api/quarantine/' + file.id + '/release', { method: 'POST' })
+      setMessage({ type: 'success', text: file.original_name + ' was released.' })
+      load()
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message })
+    }
+  }
+
+  async function remove (file) {
+    if (!window.confirm('Delete ' + file.original_name + ' for good? This cannot be undone.')) {
+      return
+    }
+
+    try {
+      await api('/api/quarantine/' + file.id, { method: 'DELETE' })
+      setMessage({ type: 'success', text: file.original_name + ' was deleted.' })
       load()
     } catch (err) {
       setMessage({ type: 'error', text: err.message })
@@ -146,7 +184,11 @@ export default function SecurityPage ({ session, onBack, onLogout }) {
                   <td>{formatSize(file.size_bytes)}</td>
                   <td>{formatDate(file.created_at)}</td>
                   <td>
-                    <button className="security-button" onClick={() => rescan(file)}>Rescan</button>
+                    <div className="security-actions">
+                      <button className="security-button" onClick={() => rescan(file)}>Rescan</button>
+                      <button className="security-button" onClick={() => release(file)}>Release</button>
+                      <button className="security-button danger" onClick={() => remove(file)}>Delete</button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -185,6 +227,37 @@ export default function SecurityPage ({ session, onBack, onLogout }) {
                   <td>{label(SOURCE_LABELS, scan.source)}</td>
                   <td>{scan.reason || '-'}</td>
                   <td>{formatDate(scan.scanned_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="security-card">
+        <h2>Admin actions</h2>
+
+        {actions.length === 0 && (
+          <p className="security-empty">No action yet.</p>
+        )}
+
+        {actions.length > 0 && (
+          <table className="security-table">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Action</th>
+                <th>Admin</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {actions.map((action) => (
+                <tr key={action.id}>
+                  <td>{action.file_name}</td>
+                  <td>{label(ACTION_LABELS, action.action)}</td>
+                  <td>{action.admin_email || '-'}</td>
+                  <td>{formatDate(action.created_at)}</td>
                 </tr>
               ))}
             </tbody>
