@@ -199,6 +199,20 @@ export default function FilesPage ({ session, onLogout }) {
     }
   }
 
+  async function handleExportData () {
+    try {
+      const res = await callApi(`/api/export`, {}, {
+        token: session.token,
+        onUnauthorized: onLogout,
+        raw: true
+      })
+      await saveDownload(res, `user-data.zip`)
+      setMessage({ type: 'success', text: 'Data export downloaded successfully.' })
+    } catch (err) {
+      showError(err)
+    }
+  }
+
   async function handleRename (file) {
     const name = window.prompt('New name:', file.original_name)
     if (!name || name === file.original_name) return
@@ -356,6 +370,10 @@ export default function FilesPage ({ session, onLogout }) {
         Signed in as <strong>{session.user.username}</strong>
         {' · '}
         <button type='button' className='link' onClick={onLogout}>Log out</button>
+        {' · '}
+        <button type='button' className='link' onClick={handleExportData}>
+          📦 Export my data (GDPR ZIP)
+        </button>
       </p>
 
       <nav className='breadcrumb'>

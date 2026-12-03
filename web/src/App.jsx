@@ -1,7 +1,8 @@
 // SecureShare - entry point of the website
 //  - /s/<token>  : public page of a share link (no account needed)
 //  - anything else: login / register (axis 1), then the files page
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { io } from "socket.io-client";
 import FilesPage from './FilesPage.jsx'
 import SharedLinkPage from './SharedLinkPage.jsx'
 import SecurityPage from './SecurityPage.jsx'
@@ -18,6 +19,30 @@ function AuthApp() {
   const [loading, setLoading] = useState(false);
   const [session, setSession] = useState(null);
   const [page, setPage] = useState("files");
+  const [securityAlert, setSecurityAlert] = useState(null);
+
+  // Connexion WebSocket pour écouter les alertes en temps réel (Axe 4)
+  useEffect(() => {
+    if (!session) return;
+
+    const socket = io(API_URL);
+
+    socket.on('connect', () => {
+      console.log('Connecté au serveur WebSocket, ID:', socket.id);
+    });
+
+    socket.on('security_alert', (data) => {
+      console.log('Alerte de sécurité reçue :', data);
+      setSecurityAlert(data.message || 'Une alerte de sécurité a été déclenchée !');
+      
+      // Faire disparaître l'alerte au bout de 6 secondes
+      setTimeout(() => setSecurityAlert(null), 6000);
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [session]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -72,24 +97,34 @@ function AuthApp() {
   }
 
   if (session) {
-    if (page === "security") {
-      return <SecurityPage session={session} onBack={() => setPage("files")} onLogout={logout} />;
-    }
-
     return (
       <>
+        {securityAlert && (
+          <div style={{ background: '#ef4444', color: 'white', padding: '12px 24px', fontWeight: 'bold', textAlign: 'center', zIndex: 1000, position: 'relative' }}>
+            🚨 Alerte de sécurité en direct : {securityAlert}
+          </div>
+        )}
         {session.user.role === "admin" && (
           <div className="admin-bar">
             <button onClick={() => setPage("security")}>Security</button>
           </div>
         )}
-        <FilesPage session={session} onLogout={logout} />
+        {page === "security" ? (
+          <SecurityPage session={session} onBack={() => setPage("files")} onLogout={logout} />
+        ) : (
+          <FilesPage session={session} onLogout={logout} />
+        )}
       </>
     );
   }
 
   return (
     <main className="app-shell">
+      {securityAlert && (
+        <div style={{ background: '#ef4444', color: 'white', padding: '12px 24px', fontWeight: 'bold', textAlign: 'center' }}>
+          🚨 Alerte de sécurité en direct : {securityAlert}
+        </div>
+      )}
       <nav className="navbar">
         <div className="brand">
           <span className="brand-icon">S</span>

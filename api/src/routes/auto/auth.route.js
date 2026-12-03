@@ -5,6 +5,7 @@ import { query } from '../../config/db.js'
 import { validatePassword } from '../../auth/password.js'
 import { checkPasswordBreach } from '../../auth/breach.js'
 import { issueToken } from '../../auth/session.js'
+import { addAuditLog, recordSecurityAlert } from '../../services/audit.service.js'
 
 const router = Router()
 function limiter (limit) {
@@ -41,7 +42,9 @@ router.post('/api/auth/register', limiter(10), async (req, res, next) => {
       'INSERT INTO users (username,email,password_hash) VALUES ($1,$2,$3) RETURNING id,username,email,role,created_at',
       [username.trim(), email, hash]
     )
-    return res.status(201).json({ user: result.rows[0] })
+    const newUser = result.rows[0]
+    addAuditLog('USER_REGISTER', { userId: newUser.id, email: newUser.email })
+    return res.status(201).json({ user: newUser })
   } catch (err) {
     if (err.code === '23505') return res.status(409).json({ message: 'Username or email already exists.' })
     next(err)
@@ -58,10 +61,13 @@ router.post('/api/auth/login', limiter(20), async (req, res, next) => {
     const { rows } = await query('SELECT id,username,email,password_hash,role,two_factor_enabled FROM users WHERE email=$1', [email])
     const user = rows[0]
     if (!user || !await argon2.verify(user.password_hash, password)) {
+      const io = req.app.get('io')
+      recordSecurityAlert(user?.id || 'unknown', 'failed_login', { email }, io)
       return res.status(401).json({ message: 'Invalid email or password.' })
     }
     if (user.two_factor_enabled) return res.status(403).json({ message: 'Two-factor authentication is required.' })
     const { id, username, email: address, role } = user
+    addAuditLog('USER_LOGIN', { userId: id, email: address })
     return res.json({ token: issueToken(user), user: { id, username, email: address, role } })
   } catch (err) {
     next(err)

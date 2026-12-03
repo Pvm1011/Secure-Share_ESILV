@@ -25,8 +25,8 @@ app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000' }))
 app.use(express.json())
 
 // Simple root + health endpoints
-//app.get('/', (_req, res) => res.json({ ok: true, message: 'Hello from CI/CD demo 👋' }))
-//app.get('/health', (_req, res) => res.status(200).send('OK'))
+app.get('/', (_req, res) => res.json({ ok: true, message: 'Hello from CI/CD demo 👋' }))
+app.get('/health', (_req, res) => res.status(200).send('OK'))
 
 app.use('/axis4', axis4_router)
 

@@ -1,14 +1,5 @@
 /**
  * Axis 2 - Files API (full CRUD, Labs 5 and 6)
- *   POST   /api/files               -> upload 1 to 10 files (field "files", max 32 MB each)   SCRUM-12
- *                                      optional field "folderId" to upload into a folder      FR-STO-03
- *   GET    /api/files               -> list my files                                          SCRUM-12
- *                                      ?folderId=<id> (one folder) or ?folderId=root (root only)
- *   GET    /api/files/:id           -> information of one file
- *   GET    /api/files/:id/download  -> download the decrypted file                            FR-STO-09
- *   PUT    /api/files/:id           -> rename and/or move a file
- *                                      body: { "name"?: "new-name.pdf", "folderId"?: "<id>" | null }
- *   DELETE /api/files/:id           -> delete a file                                          FR-STO-04
  */
 import { Router } from 'express'
 import multer from 'multer'
@@ -27,6 +18,7 @@ import {
 import { enqueueScan } from '../../services/scan.queue.js'
 import { folderExists, isUuid } from '../../services/folder.service.js'
 import { getOwnerId } from '../../utils/owner.js'
+import { addAuditLog } from '../../services/audit.service.js'
 
 export { getOwnerId }
 
@@ -45,11 +37,6 @@ function folderNotFound (res) {
   return res.status(404).json({ error: true, message: 'Folder not found' })
 }
 
-/**
- * Reads a folder id sent by the client.
- * Returns null for "the root", the id if it is one of my folders,
- * or undefined if the folder does not exist.
- */
 async function resolveFolderId (ownerId, value) {
   if (value === null || value === undefined || value === '' || value === 'root') return null
   if (!isUuid(value)) return undefined
@@ -58,7 +45,6 @@ async function resolveFolderId (ownerId, value) {
 
 const router = Router()
 
-// An id that is not a UUID can never exist: answer 404 without asking the database
 router.param('id', (req, res, next, id) => {
   if (!UUID_REGEX.test(id)) return notFound(res)
   next()
@@ -89,6 +75,7 @@ router.post('/api/files', (req, res, next) => {
         const savedFile = await saveFile(ownerId, file, folderId)
         saved.push(savedFile)
         enqueueScan(savedFile.id)
+        addAuditLog('FILE_UPLOAD', { fileId: savedFile.id, ownerId, name: savedFile.original_name })
       }
       res.status(201).json({ files: saved })
     } catch (e) {
@@ -127,8 +114,10 @@ router.get('/api/files/:id', async (req, res, next) => {
 // READ content (download)
 router.get('/api/files/:id/download', async (req, res, next) => {
   try {
-    const file = await downloadFile(getOwnerId(req), req.params.id)
+    const ownerId = getOwnerId(req)
+    const file = await downloadFile(ownerId, req.params.id)
     if (!file) return notFound(res)
+    addAuditLog('FILE_DOWNLOAD', { fileId: req.params.id, ownerId })
     res.status(200)
     res.type(file.mimeType || 'application/octet-stream')
     res.attachment(file.name)
@@ -161,10 +150,12 @@ router.put('/api/files/:id', async (req, res, next) => {
       if (folderId === undefined) return folderNotFound(res)
       file = await moveFile(ownerId, req.params.id, folderId)
       if (!file) return notFound(res)
+      addAuditLog('FILE_MOVE', { fileId: req.params.id, ownerId, folderId })
     }
     if (hasName) {
       file = await renameFile(ownerId, req.params.id, body.name)
       if (!file) return notFound(res)
+      addAuditLog('FILE_RENAME', { fileId: req.params.id, ownerId, newName: body.name })
     }
 
     res.status(200).json({ file })
@@ -176,8 +167,10 @@ router.put('/api/files/:id', async (req, res, next) => {
 // DELETE
 router.delete('/api/files/:id', async (req, res, next) => {
   try {
-    const deleted = await deleteFile(getOwnerId(req), req.params.id)
+    const ownerId = getOwnerId(req)
+    const deleted = await deleteFile(ownerId, req.params.id)
     if (!deleted) return notFound(res)
+    addAuditLog('FILE_DELETE', { fileId: req.params.id, ownerId })
     res.status(204).end()
   } catch (e) {
     next(e)

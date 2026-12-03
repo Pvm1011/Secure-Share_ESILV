@@ -1,10 +1,5 @@
-/**
- * App entrypoint.
- * We keep the HTTP listener separate from the Express app instance so
- * tests can import `app` without opening a real port.
- * On start, it checks the MASTER_KEY, then creates the database tables
- * and the storage bucket.
- */
+import { createServer } from 'node:http'
+import { Server } from 'socket.io'
 import { signingKey } from './auth/session.js'
 import app from './app.js'
 import { initDb } from './db/init.js'
@@ -16,6 +11,26 @@ import { initShareLinksTable } from './services/link.service.js'
 import { initFileSharesTable } from './services/share.service.js'
 
 const PORT = process.env.PORT || 3000
+
+// Création du serveur HTTP et de l'instance Socket.io
+const server = createServer(app)
+const io = new Server(server, {
+  cors: {
+    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+    methods: ['GET', 'POST']
+  }
+})
+
+// Rendre `io` accessible partout via Express
+app.set('io', io)
+
+io.on('connection', (socket) => {
+  console.log('[socket] Client connected:', socket.id)
+
+  socket.on('disconnect', () => {
+    console.log('[socket] Client disconnected:', socket.id)
+  })
+})
 
 // SCRUM-14: never start without a valid encryption key
 try {
@@ -47,7 +62,7 @@ async function initWithRetry (retries = 15) {
   console.error('[init] could not reach the database or the storage')
 }
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`[server] listening on http://localhost:${PORT}`)
   initWithRetry()
 })
