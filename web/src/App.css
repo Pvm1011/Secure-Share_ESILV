@@ -69,3 +69,47 @@
 .status.infected { background: #d3333333; }
 
 .empty { opacity: 0.7; }
+
+.breadcrumb {
+  margin: 8px 0 16px;
+  font-size: 1.05rem;
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.folder-row td:first-child {
+  font-weight: 600;
+}
+
+.actions select {
+  padding: 4px 6px;
+  font-size: 0.85rem;
+}
+
+.shared-file {
+  width: 100%;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.links {
+  margin-top: 40px;
+}
+
+.status.link-active { background: #2a8a3e33; }
+.status.link-revoked,
+.status.link-expired,
+.status.link-used-up { background: #8883; }

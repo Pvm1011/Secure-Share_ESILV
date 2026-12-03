@@ -9,6 +9,7 @@ import {
   getFile,
   downloadFile,
   renameFile,
+  moveFile,
   deleteFile,
   validateFileName,
   IntegrityError
@@ -91,6 +92,46 @@ describe('listFiles', () => {
     const files = await listFiles('demo-user')
     expect(query.mock.calls[0][1]).toEqual(['demo-user'])
     expect(files).toHaveLength(1)
+  })
+
+  it('can return only the files of one folder', async () => {
+    await listFiles('demo-user', 'folder-1')
+    expect(query.mock.calls[0][0]).toContain('folder_id IS NOT DISTINCT FROM $2')
+    expect(query.mock.calls[0][1]).toEqual(['demo-user', 'folder-1'])
+  })
+
+  it('can return only the files at the root', async () => {
+    await listFiles('demo-user', null)
+    expect(query.mock.calls[0][1]).toEqual(['demo-user', null])
+  })
+})
+
+describe('saveFile into a folder', () => {
+  it('stores the folder id with the file', async () => {
+    const file = { originalname: 'a.txt', mimetype: 'text/plain', size: 1, buffer: Buffer.from('a') }
+    await saveFile('demo-user', file, 'folder-1')
+    const params = query.mock.calls[0][1]
+    expect(params[10]).toBe('folder-1')
+  })
+
+  it('stores the file at the root by default', async () => {
+    const file = { originalname: 'a.txt', mimetype: 'text/plain', size: 1, buffer: Buffer.from('a') }
+    await saveFile('demo-user', file)
+    expect(query.mock.calls[0][1][10]).toBeNull()
+  })
+})
+
+describe('moveFile', () => {
+  it('changes the folder of my file', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: ID, folder_id: 'folder-1' }] })
+    const file = await moveFile('demo-user', ID, 'folder-1')
+    expect(query.mock.calls[0][1]).toEqual([ID, 'demo-user', 'folder-1'])
+    expect(file.folder_id).toBe('folder-1')
+  })
+
+  it('returns null when the file does not exist', async () => {
+    query.mockResolvedValueOnce({ rows: [] })
+    expect(await moveFile('demo-user', ID, null)).toBeNull()
   })
 })
 

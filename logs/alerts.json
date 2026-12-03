@@ -1,0 +1,47 @@
+[
+  {
+    "id": "43afd653-2690-40b8-be04-5b8686ff0295",
+    "userId": "00c61af7-a5ce-4e82-8927-d937d1a01b83",
+    "type": "SECURITY_ALERT",
+    "action": "failed_login",
+    "message": "Activité suspecte détectée",
+    "timestamp": "2026-12-03T02:02:55.586Z",
+    "isRead": false
+  },
+  {
+    "id": "151e9665-6ed1-4ca4-95aa-c644b9e08a17",
+    "userId": "503ea0ef-b86d-4d19-84e3-da7679734f7e",
+    "type": "SECURITY_ALERT",
+    "action": "failed_login",
+    "message": "Activité suspecte détectée",
+    "timestamp": "2026-12-03T02:20:38.257Z",
+    "isRead": false
+  },
+  {
+    "id": "793587a1-e20e-4cd1-9eb3-3898283f02cd",
+    "userId": "503ea0ef-b86d-4d19-84e3-da7679734f7e",
+    "type": "SECURITY_ALERT",
+    "action": "failed_login",
+    "message": "Activité suspecte détectée",
+    "timestamp": "2026-12-03T02:20:40.514Z",
+    "isRead": false
+  },
+  {
+    "id": "9f435021-83b3-4854-b034-3147b0693bf2",
+    "userId": "503ea0ef-b86d-4d19-84e3-da7679734f7e",
+    "type": "SECURITY_ALERT",
+    "action": "failed_login",
+    "message": "Activité suspecte détectée",
+    "timestamp": "2026-12-03T02:20:46.665Z",
+    "isRead": false
+  },
+  {
+    "id": "f79bb22b-5374-4324-b60c-4841a1fdc67c",
+    "userId": "edb56105-8f4b-458a-b15f-4d31d1b4ae91",
+    "type": "SECURITY_ALERT",
+    "action": "failed_login",
+    "message": "Activité suspecte détectée",
+    "timestamp": "2026-12-03T02:21:09.885Z",
+    "isRead": false
+  }
+]

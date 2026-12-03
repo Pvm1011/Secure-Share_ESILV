@@ -1,178 +1,175 @@
-// SecureShare - My files page (upload, download, rename, delete)
-import { useEffect, useState } from 'react'
-import './App.css'
+// SecureShare - entry point of the website
+//  - /s/<token>  : public page of a share link (no account needed)
+//  - anything else: login / register (axis 1), then the files page
+import { useState, useEffect } from "react";
+import { io } from "socket.io-client";
+import FilesPage from './FilesPage.jsx'
+import SharedLinkPage from './SharedLinkPage.jsx'
+import SecurityPage from './SecurityPage.jsx'
+import { API_URL } from './api.js'
+import './Auth.css'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000'
-const MAX_SIZE = 32 * 1024 * 1024
-const MAX_FILES = 10
+function AuthApp() {
+  const [mode, setMode] = useState("login");
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
+  const [session, setSession] = useState(null);
+  const [page, setPage] = useState("files");
+  const [securityAlert, setSecurityAlert] = useState(null);
 
-const STATUS_LABELS = {
-  pending: 'Scan in progress',
-  clean: 'Clean',
-  infected: 'Quarantined'
-}
-
-function formatSize (bytes) {
-  const n = Number(bytes)
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
-}
-
-async function readError (res) {
-  try {
-    const data = await res.json()
-    return data.message || `Error ${res.status}`
-  } catch {
-    return `Error ${res.status}`
-  }
-}
-
-export default function App () {
-  const [files, setFiles] = useState([])
-  const [selected, setSelected] = useState([])
-  const [message, setMessage] = useState(null)
-  const [uploading, setUploading] = useState(false)
-
-  async function loadFiles () {
-    try {
-      const res = await fetch(`${API_URL}/api/files`)
-      const data = await res.json()
-      setFiles(data.files || [])
-    } catch {
-      setMessage({ type: 'error', text: 'Cannot reach the API (is docker compose up running?)' })
-    }
-  }
-
+  // Connexion WebSocket pour écouter les alertes en temps réel (Axe 4)
   useEffect(() => {
-    loadFiles()
-  }, [])
+    if (!session) return;
 
-  function handleSelect (event) {
-    setSelected(Array.from(event.target.files))
-    setMessage(null)
-  }
+    const socket = io(API_URL);
 
-  async function handleUpload (event) {
-    event.preventDefault()
+    socket.on('connect', () => {
+      console.log('Connecté au serveur WebSocket, ID:', socket.id);
+    });
 
-    if (selected.length === 0) {
-      setMessage({ type: 'error', text: 'Choose at least one file.' })
-      return
-    }
-    if (selected.length > MAX_FILES) {
-      setMessage({ type: 'error', text: `Maximum ${MAX_FILES} files at once.` })
-      return
-    }
-    const tooBig = selected.find(f => f.size > MAX_SIZE)
-    if (tooBig) {
-      setMessage({ type: 'error', text: `"${tooBig.name}" is larger than 32 MB.` })
-      return
-    }
+    socket.on('security_alert', (data) => {
+      console.log('Alerte de sécurité reçue :', data);
+      setSecurityAlert(data.message || 'Une alerte de sécurité a été déclenchée !');
+      
+      // Faire disparaître l'alerte au bout de 6 secondes
+      setTimeout(() => setSecurityAlert(null), 6000);
+    });
 
-    const form = new FormData()
-    selected.forEach(f => form.append('files', f))
+    return () => {
+      socket.disconnect();
+    };
+  }, [session]);
 
-    setUploading(true)
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setMessage("");
+    setLoading(true);
+
+    const endpoint =
+      mode === "register" ? "/api/auth/register" : "/api/auth/login";
+
+    const payload =
+      mode === "register"
+        ? { username, email, password }
+        : { email, password, code };
+
     try {
-      const res = await fetch(`${API_URL}/api/files`, { method: 'POST', body: form })
-      if (!res.ok) throw new Error(await readError(res))
-      const data = await res.json()
-      setMessage({ type: 'success', text: `${data.files.length} file(s) uploaded.` })
-      setSelected([])
-      event.target.reset()
-      await loadFiles()
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message })
+      const response = await fetch(API_URL + endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await response.json();
+
+      if (data.requiresCode) setNeedsCode(true);
+      if (!response.ok) {
+        throw new Error(data.message || "Something went wrong");
+      }
+
+      if (mode === "register") {
+        setMessage("Account created successfully! Please log in.");
+        setMode("login");
+        setPassword("");
+      } else {
+        setSession({ user: data.user, token: data.token, twoFactorEnabled: data.twoFactorEnabled });
+        setCode("");
+        setNeedsCode(false);
+        setPassword("");
+        setMessage("");
+      }
+    } catch (error) {
+      setMessage(error.message || "Unable to connect to the server.");
     } finally {
-      setUploading(false)
+      setLoading(false);
     }
   }
 
-  async function handleDownload (file) {
-    try {
-      const res = await fetch(`${API_URL}/api/files/${file.id}/download`)
-      if (!res.ok) throw new Error(await readError(res))
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = file.original_name
-      link.click()
-      URL.revokeObjectURL(url)
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message })
-    }
+  function logout() {
+    setSession(null);
+    setPage("files");
+    setEmail("");
+    setPassword("");
+    setMessage("");
   }
 
-  async function handleRename (file) {
-    const name = window.prompt('New name:', file.original_name)
-    if (!name || name === file.original_name) return
-    try {
-      const res = await fetch(`${API_URL}/api/files/${file.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name })
-      })
-      if (!res.ok) throw new Error(await readError(res))
-      setMessage({ type: 'success', text: `Renamed to "${name}".` })
-      await loadFiles()
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message })
-    }
+  if (session) {
+    return (
+      <>
+        {securityAlert && (
+          <div style={{ background: '#ef4444', color: 'white', padding: '12px 24px', fontWeight: 'bold', textAlign: 'center', zIndex: 1000, position: 'relative' }}>
+            🚨 Alerte de sécurité en direct : {securityAlert}
+          </div>
+        )}
+        {session.user.role === "admin" && (
+          <div className="admin-bar">
+            <button onClick={() => setPage("security")}>Security</button>
+          </div>
+        )}
+        {page === "security" ? (
+          <SecurityPage session={session} onBack={() => setPage("files")} onLogout={logout} />
+        ) : (
+          <FilesPage session={session} onLogout={logout} onFactorEnabled={() => setSession(previous => previous && ({ ...previous, twoFactorEnabled: true }))} />
+        )}
+      </>
+    );
   }
 
-  async function handleDelete (file) {
-    if (!window.confirm(`Delete "${file.original_name}"? This cannot be undone.`)) return
-    try {
-      const res = await fetch(`${API_URL}/api/files/${file.id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(await readError(res))
-      setMessage({ type: 'success', text: `"${file.original_name}" deleted.` })
-      await loadFiles()
-    } catch (err) {
-      setMessage({ type: 'error', text: err.message })
-    }
+  const registering = mode === "register";
+  function switchMode() {
+    setMode(registering ? "login" : "register");
+    setPassword("");
+    setShowPassword(false);
+    setNeedsCode(false);
+    setCode("");
+    setMessage("");
   }
 
   return (
-    <main className="page">
-      <h1>SecureShare</h1>
-      <h2>My files</h2>
-
-      <form className="upload" onSubmit={handleUpload}>
-        <input type="file" multiple onChange={handleSelect} />
-        <button type="submit" disabled={uploading}>
-          {uploading ? 'Uploading...' : 'Upload'}
-        </button>
-        <p className="hint">Up to {MAX_FILES} files, 32 MB max each.</p>
-      </form>
-
-      {message && <p className={`message ${message.type}`}>{message.text}</p>}
-
-      {files.length === 0
-        ? <p className="empty">No files yet.</p>
-        : (
-          <table className="files">
-            <thead>
-              <tr><th>Name</th><th>Size</th><th>Status</th><th>Uploaded</th><th>Actions</th></tr>
-            </thead>
-            <tbody>
-              {files.map(f => (
-                <tr key={f.id}>
-                  <td>{f.original_name}</td>
-                  <td>{formatSize(f.size_bytes)}</td>
-                  <td><span className={`status ${f.scan_status}`}>{STATUS_LABELS[f.scan_status] || f.scan_status}</span></td>
-                  <td>{new Date(f.created_at).toLocaleString()}</td>
-                  <td className="actions">
-                    <button type="button" onClick={() => handleDownload(f)}>Download</button>
-                    <button type="button" onClick={() => handleRename(f)}>Rename</button>
-                    <button type="button" className="danger" onClick={() => handleDelete(f)}>Delete</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          )}
+    <main className="account-page">
+      {securityAlert && (
+        <div style={{ background: '#ef4444', color: 'white', padding: '12px 24px', fontWeight: 'bold', textAlign: 'center' }}>
+          🚨 Alerte de sécurité en direct : {securityAlert}
+        </div>
+      )}
+      <div className="account-form">
+        <p className="account-name">SecureShare</p>
+        <h1>{registering ? "Create an account" : "Sign in"}</h1>
+        <form onSubmit={handleSubmit}>
+          {registering && <label>Username
+            <input autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
+          </label>}
+          <label>Email
+            <input type="email" autoComplete={registering ? "email" : "username"} value={email} onChange={e => setEmail(e.target.value)} required />
+          </label>
+          <label>Password
+            <input type={showPassword ? "text" : "password"} autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} required />
+          </label>
+          <label className="account-check"><input type="checkbox" checked={showPassword} onChange={e => setShowPassword(e.target.checked)} /> Show password</label>
+          {registering && <small>Use at least 12 characters with uppercase, lowercase, a number, and a symbol.</small>}
+          {needsCode && !registering && <label>Authenticator or recovery code
+            <input autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value.trim())} required autoFocus />
+          </label>}
+          {message && <p role="status">{message}</p>}
+          <button className="account-submit" disabled={loading}>{loading ? "Please wait…" : registering ? "Create account" : "Sign in"}</button>
+        </form>
+        <button type="button" className="account-link" disabled={loading} onClick={switchMode}>{registering ? "Back to sign in" : "Create an account"}</button>
+      </div>
     </main>
-  )
+  );
+}
+
+/** Chooses the page from the address: a share link, or the login + files pages. */
+export default function App () {
+  const match = window.location.pathname.match(/^\/s\/([A-Za-z0-9_-]+)$/)
+  if (match) return <SharedLinkPage token={match[1]} />
+  return <AuthApp />
 }

@@ -10,23 +10,23 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - pgdata:/var/lib/postgresql/data      # donnees gardees apres un redemarrage (NFR-REL-03)
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
-    networks: [backend]
-    # pas de "ports" : la base n'est pas joignable depuis l'exterieur (SRS 6.4)
+    networks:
+      - backend
 
   seaweedfs:
     image: chrislusf/seaweedfs:latest
     restart: unless-stopped
     command: server -dir=/data -s3 -s3.port=8333
     volumes:
-      - seaweeddata:/data                     # fichiers chiffres gardes apres un redemarrage
-    networks: [backend]
-    # pas de "ports" : le stockage n'est pas joignable depuis l'exterieur (SRS 6.4)
+      - seaweeddata:/data
+    networks:
+      - backend
 
   api:
     build: ./api
@@ -36,6 +36,8 @@ services:
       PORT: 4000
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       S3_ENDPOINT: http://seaweedfs:8333
+    volumes:
+      - ./logs:/app/logs
     ports:
       - "4000:4000"
     depends_on:
@@ -43,7 +45,9 @@ services:
         condition: service_healthy
       seaweedfs:
         condition: service_started
-    networks: [backend, frontend]
+    networks:
+      - backend
+      - frontend
 
   web:
     build: ./web
@@ -54,7 +58,8 @@ services:
       - "3000:3000"
     depends_on:
       - api
-    networks: [frontend]
+    networks:
+      - frontend
 
 volumes:
   pgdata:
@@ -63,3 +68,4 @@ volumes:
 networks:
   backend:
   frontend:
+

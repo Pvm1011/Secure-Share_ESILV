@@ -7,6 +7,7 @@
  *  - Global error handler (consistent JSON for errors)
  */
 import express from 'express'
+import { authenticate } from './auth/session.js'
 import cors from 'cors'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,6 +25,11 @@ app.use(express.json())
 // Simple root + health endpoints
 app.get('/', (_req, res) => res.json({ ok: true, message: 'Hello from CI/CD demo 👋' }))
 app.get('/health', (_req, res) => res.status(200).send('OK'))
+
+// Axis 1: every private route needs a valid login token (JWT).
+// /api/auth (register, login) and /api/public (share links opened by people
+// without an account) stay open on purpose.
+app.use(['/api/files', '/api/folders', '/api/links', '/api/shares', '/api/shared-with-me', '/api/scans', '/api/quarantine'], authenticate)
 
 // Auto-mount all routers placed under src/routes/auto
 const autoDir = path.join(__dirname, 'routes', 'auto')

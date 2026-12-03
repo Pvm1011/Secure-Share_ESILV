@@ -13,8 +13,10 @@ import {
   getFile,
   downloadFile,
   renameFile,
+  moveFile,
   deleteFile
 } from '../src/services/file.service.js'
+import { folderExists } from '../src/services/folder.service.js'
 import { errorHandler } from '../src/utils/errorHandler.js'
 
 vi.mock('../src/services/scan.queue.js', () => {
@@ -34,15 +36,30 @@ vi.mock('../src/services/file.service.js', async (importOriginal) => {
     getFile: vi.fn(),
     downloadFile: vi.fn(),
     renameFile: vi.fn(),
+    moveFile: vi.fn(),
     deleteFile: vi.fn()
+  }
+})
+
+vi.mock('../src/services/folder.service.js', async (importOriginal) => {
+  const original = await importOriginal()
+  return {
+    isUuid: original.isUuid,
+    folderExists: vi.fn()
   }
 })
 
 const ID = '3f2c1a9e-8b7d-4c6e-9f10-1234567890ab'
 const UNKNOWN_ID = '00000000-0000-4000-8000-000000000000'
+const FOLDER_ID = 'a1b2c3d4-0000-4000-8000-00000000f01d'
 
 const app = express()
 app.use(express.json())
+// In the real app, the authenticate middleware (axis 1) sets req.user from the login token
+app.use((req, res, next) => {
+  req.user = { id: 'test-owner' }
+  next()
+})
 app.use(router)
 app.use(errorHandler)
 
@@ -61,6 +78,8 @@ beforeEach(() => {
   ))
   renameFile.mockImplementation(async (_owner, id, name) => (id === ID ? { id: ID, original_name: name } : null))
   deleteFile.mockImplementation(async (_owner, id) => id === ID)
+  moveFile.mockImplementation(async (_owner, id, folderId) => (id === ID ? { id: ID, folder_id: folderId } : null))
+  folderExists.mockImplementation(async (_owner, id) => id === FOLDER_ID)
 })
 
 describe('POST /api/files', () => {
@@ -73,7 +92,7 @@ describe('POST /api/files', () => {
     expect(res.body.files).toHaveLength(1)
     expect(res.body.files[0].original_name).toBe('hello.txt')
     expect(res.body.files[0].scan_status).toBe('pending')
-    expect(saveFile).toHaveBeenCalledWith('demo-user', expect.objectContaining({ originalname: 'hello.txt' }))
+    expect(saveFile).toHaveBeenCalledWith('test-owner', expect.objectContaining({ originalname: 'hello.txt' }), null)
   })
 
   it('uploads several files at once', async () => {
@@ -130,7 +149,7 @@ describe('GET /api/files', () => {
     expect(res.status).toBe(200)
     expect(Array.isArray(res.body.files)).toBe(true)
     expect(res.body.files).toHaveLength(1)
-    expect(listFiles).toHaveBeenCalledWith('demo-user')
+    expect(listFiles).toHaveBeenCalledWith('test-owner')
   })
 
   it('returns 500 when the database fails', async () => {
@@ -145,7 +164,7 @@ describe('GET /api/files/:id', () => {
     const res = await request(app).get(`/api/files/${ID}`)
     expect(res.status).toBe(200)
     expect(res.body.file.id).toBe(ID)
-    expect(getFile).toHaveBeenCalledWith('demo-user', ID)
+    expect(getFile).toHaveBeenCalledWith('test-owner', ID)
   })
 
   it('returns 404 for an unknown file', async () => {
@@ -194,7 +213,7 @@ describe('PUT /api/files/:id', () => {
     const res = await request(app).put(`/api/files/${ID}`).send({ name: 'new-name.pdf' })
     expect(res.status).toBe(200)
     expect(res.body.file.original_name).toBe('new-name.pdf')
-    expect(renameFile).toHaveBeenCalledWith('demo-user', ID, 'new-name.pdf')
+    expect(renameFile).toHaveBeenCalledWith('test-owner', ID, 'new-name.pdf')
   })
 
   it('returns 400 when the name is missing', async () => {
@@ -224,7 +243,7 @@ describe('DELETE /api/files/:id', () => {
   it('deletes a file and returns 204', async () => {
     const res = await request(app).delete(`/api/files/${ID}`)
     expect(res.status).toBe(204)
-    expect(deleteFile).toHaveBeenCalledWith('demo-user', ID)
+    expect(deleteFile).toHaveBeenCalledWith('test-owner', ID)
   })
 
   it('returns 404 for an unknown file', async () => {
@@ -244,7 +263,103 @@ describe('getOwnerId', () => {
     expect(getOwnerId({ user: { id: 'u-42' } })).toBe('u-42')
   })
 
-  it('falls back to demo-user before login exists', () => {
-    expect(getOwnerId({})).toBe('demo-user')
+  it('refuses a request without a logged-in user', () => {
+    expect(() => getOwnerId({})).toThrow('Please sign in again.')
+  })
+})
+
+describe('Files and folders (FR-STO-03)', () => {
+  it('uploads a file into a folder', async () => {
+    const res = await request(app)
+      .post('/api/files')
+      .field('folderId', FOLDER_ID)
+      .attach('files', Buffer.from('hello'), 'hello.txt')
+
+    expect(res.status).toBe(201)
+    expect(saveFile).toHaveBeenCalledWith('test-owner', expect.any(Object), FOLDER_ID)
+  })
+
+  it('uploads at the root when folderId is "root"', async () => {
+    const res = await request(app)
+      .post('/api/files')
+      .field('folderId', 'root')
+      .attach('files', Buffer.from('hello'), 'hello.txt')
+
+    expect(res.status).toBe(201)
+    expect(saveFile).toHaveBeenCalledWith('test-owner', expect.any(Object), null)
+  })
+
+  it('refuses an upload into a folder that does not exist', async () => {
+    const res = await request(app)
+      .post('/api/files')
+      .field('folderId', UNKNOWN_ID)
+      .attach('files', Buffer.from('hello'), 'hello.txt')
+
+    expect(res.status).toBe(404)
+    expect(res.body.message).toBe('Folder not found')
+    expect(saveFile).not.toHaveBeenCalled()
+  })
+
+  it('refuses an upload with a folderId that is not a UUID', async () => {
+    const res = await request(app)
+      .post('/api/files')
+      .field('folderId', 'abc')
+      .attach('files', Buffer.from('hello'), 'hello.txt')
+
+    expect(res.status).toBe(404)
+    expect(folderExists).not.toHaveBeenCalled()
+  })
+
+  it('lists the files of one folder', async () => {
+    const res = await request(app).get(`/api/files?folderId=${FOLDER_ID}`)
+    expect(res.status).toBe(200)
+    expect(listFiles).toHaveBeenCalledWith('test-owner', FOLDER_ID)
+  })
+
+  it('lists only the files at the root', async () => {
+    const res = await request(app).get('/api/files?folderId=root')
+    expect(res.status).toBe(200)
+    expect(listFiles).toHaveBeenCalledWith('test-owner', null)
+  })
+
+  it('returns 404 when listing a folder that does not exist', async () => {
+    const res = await request(app).get(`/api/files?folderId=${UNKNOWN_ID}`)
+    expect(res.status).toBe(404)
+    expect(listFiles).not.toHaveBeenCalled()
+  })
+
+  it('moves a file into a folder', async () => {
+    const res = await request(app).put(`/api/files/${ID}`).send({ folderId: FOLDER_ID })
+    expect(res.status).toBe(200)
+    expect(res.body.file.folder_id).toBe(FOLDER_ID)
+    expect(moveFile).toHaveBeenCalledWith('test-owner', ID, FOLDER_ID)
+    expect(renameFile).not.toHaveBeenCalled()
+  })
+
+  it('moves a file back to the root with folderId null', async () => {
+    const res = await request(app).put(`/api/files/${ID}`).send({ folderId: null })
+    expect(res.status).toBe(200)
+    expect(moveFile).toHaveBeenCalledWith('test-owner', ID, null)
+  })
+
+  it('moves and renames a file in one request', async () => {
+    const res = await request(app).put(`/api/files/${ID}`).send({ folderId: FOLDER_ID, name: 'moved.txt' })
+    expect(res.status).toBe(200)
+    expect(moveFile).toHaveBeenCalledWith('test-owner', ID, FOLDER_ID)
+    expect(renameFile).toHaveBeenCalledWith('test-owner', ID, 'moved.txt')
+    expect(res.body.file.original_name).toBe('moved.txt')
+  })
+
+  it('refuses to move a file into a folder that does not exist', async () => {
+    const res = await request(app).put(`/api/files/${ID}`).send({ folderId: UNKNOWN_ID })
+    expect(res.status).toBe(404)
+    expect(res.body.message).toBe('Folder not found')
+    expect(moveFile).not.toHaveBeenCalled()
+  })
+
+  it('returns 404 when moving a file that does not exist', async () => {
+    const res = await request(app).put(`/api/files/${UNKNOWN_ID}`).send({ folderId: FOLDER_ID })
+    expect(res.status).toBe(404)
+    expect(res.body.message).toBe('File not found')
   })
 })
