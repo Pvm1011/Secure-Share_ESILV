@@ -17,6 +17,8 @@ function AuthApp() {
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
   const [session, setSession] = useState(null);
   const [page, setPage] = useState("files");
   const [securityAlert, setSecurityAlert] = useState(null);
@@ -55,7 +57,7 @@ function AuthApp() {
     const payload =
       mode === "register"
         ? { username, email, password }
-        : { email, password };
+        : { email, password, code };
 
     try {
       const response = await fetch(API_URL + endpoint, {
@@ -68,6 +70,7 @@ function AuthApp() {
 
       const data = await response.json();
 
+      if (data.requiresCode) setNeedsCode(true);
       if (!response.ok) {
         throw new Error(data.message || "Something went wrong");
       }
@@ -77,7 +80,9 @@ function AuthApp() {
         setMode("login");
         setPassword("");
       } else {
-        setSession({ user: data.user, token: data.token });
+        setSession({ user: data.user, token: data.token, twoFactorEnabled: data.twoFactorEnabled });
+        setCode("");
+        setNeedsCode(false);
         setPassword("");
         setMessage("");
       }
@@ -112,136 +117,52 @@ function AuthApp() {
         {page === "security" ? (
           <SecurityPage session={session} onBack={() => setPage("files")} onLogout={logout} />
         ) : (
-          <FilesPage session={session} onLogout={logout} />
+          <FilesPage session={session} onLogout={logout} onFactorEnabled={() => setSession(previous => previous && ({ ...previous, twoFactorEnabled: true }))} />
         )}
       </>
     );
   }
 
+  const registering = mode === "register";
+  function switchMode() {
+    setMode(registering ? "login" : "register");
+    setPassword("");
+    setShowPassword(false);
+    setNeedsCode(false);
+    setCode("");
+    setMessage("");
+  }
+
   return (
-    <main className="app-shell">
+    <main className="account-page">
       {securityAlert && (
         <div style={{ background: '#ef4444', color: 'white', padding: '12px 24px', fontWeight: 'bold', textAlign: 'center' }}>
           🚨 Alerte de sécurité en direct : {securityAlert}
         </div>
       )}
-      <nav className="navbar">
-        <div className="brand">
-          <span className="brand-icon">S</span>
-          SecureShare
-        </div>
-        <span className="nav-tag">SECURE FILE MANAGEMENT</span>
-      </nav>
-
-      <section className="auth-layout">
-        <div>
-          <div className="auth-card">
-            <div className="auth-heading">
-              <div className="auth-icon">✦</div>
-              <h2>
-                {mode === "login" ? "Welcome back" : "Create your account"}
-              </h2>
-              <p>
-                {mode === "login"
-                  ? "Enter your credentials to access your workspace."
-                  : "Use 12 or more characters with uppercase, lowercase, a number and a symbol."}
-              </p>
-            </div>
-
-            <div className="auth-tabs">
-              <button
-                className={mode === "login" ? "active" : ""}
-                onClick={() => {
-                  setMode("login");
-                  setMessage("");
-                }}
-                type="button"
-              >
-                Sign in
-              </button>
-
-              <button
-                className={mode === "register" ? "active" : ""}
-                onClick={() => {
-                  setMode("register");
-                  setMessage("");
-                }}
-                type="button"
-              >
-                Create account
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit}>
-              {mode === "register" && (
-                <div className="form-group">
-                  <label htmlFor="username">Username</label>
-                  <input
-                    id="username" type="text"
-                    placeholder="Enter your username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    required
-                  />
-                </div>
-              )}
-
-              <div className="form-group">
-                <label htmlFor="email">Email address</label>
-                <input
-                  id="email" type="email"
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="password">Password</label>
-                <div className="password-input">
-                  <input
-                    id="password" type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                  >
-                    {showPassword ? "Hide" : "Show"}
-                  </button>
-                </div>
-              </div>
-
-              {message && (
-                <div className="message" role="alert">
-                  {message}
-                </div>
-              )}
-
-              <button className="submit-button" type="submit" disabled={loading}>
-                {loading
-                  ? "Please wait..."
-                  : mode === "login"
-                    ? "Sign in securely →"
-                    : "Create account →"}
-              </button>
-            </form>
-
-            <div className="security-note">
-              <span>🔒</span>
-              Your credentials are processed by the SecureShare API.
-            </div>
-          </div>
-
-          <p className="copyright">
-            © 2026 SecureShare · Identity & Access Management
-          </p>
-        </div>
-      </section>
+      <div className="account-form">
+        <p className="account-name">SecureShare</p>
+        <h1>{registering ? "Create an account" : "Sign in"}</h1>
+        <form onSubmit={handleSubmit}>
+          {registering && <label>Username
+            <input autoComplete="username" value={username} onChange={e => setUsername(e.target.value)} required />
+          </label>}
+          <label>Email
+            <input type="email" autoComplete={registering ? "email" : "username"} value={email} onChange={e => setEmail(e.target.value)} required />
+          </label>
+          <label>Password
+            <input type={showPassword ? "text" : "password"} autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} required />
+          </label>
+          <label className="account-check"><input type="checkbox" checked={showPassword} onChange={e => setShowPassword(e.target.checked)} /> Show password</label>
+          {registering && <small>Use at least 12 characters with uppercase, lowercase, a number, and a symbol.</small>}
+          {needsCode && !registering && <label>Authenticator or recovery code
+            <input autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value.trim())} required autoFocus />
+          </label>}
+          {message && <p role="status">{message}</p>}
+          <button className="account-submit" disabled={loading}>{loading ? "Please wait…" : registering ? "Create account" : "Sign in"}</button>
+        </form>
+        <button type="button" className="account-link" disabled={loading} onClick={switchMode}>{registering ? "Back to sign in" : "Create an account"}</button>
+      </div>
     </main>
   );
 }

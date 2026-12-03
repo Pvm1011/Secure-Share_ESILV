@@ -1,3 +1,4 @@
+import FactorSetup from './FactorSetup.jsx'
 // SecureShare - My files page (folders, upload, download, rename, move, delete, share links, my links,
 // share a file or a folder with a colleague, files and folders shared with me)
 // Shown after login (axis 1): every request to the API carries the login token.
@@ -28,7 +29,7 @@ function pathTo (folderId, allFolders) {
   return path
 }
 
-export default function FilesPage ({ session, onLogout }) {
+export default function FilesPage ({ session, onLogout, onFactorEnabled }) {
   // Every call sends the login token; a 401 (expired token) logs the user out
   const api = (path, options) => callApi(path, options, { token: session.token, onUnauthorized: onLogout })
 
@@ -375,6 +376,8 @@ export default function FilesPage ({ session, onLogout }) {
           📦 Export my data (GDPR ZIP)
         </button>
       </p>
+
+      <FactorSetup session={session} onEnabled={onFactorEnabled} />
 
       <nav className='breadcrumb'>
         <button type='button' className='link' onClick={() => openFolder(null)}>My files</button>

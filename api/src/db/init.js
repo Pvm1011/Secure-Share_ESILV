@@ -17,6 +17,12 @@ export async function initDb () {
     )
   `)
   await query(`
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS factor_seed BYTEA,
+      ADD COLUMN IF NOT EXISTS factor_step BIGINT,
+      ADD COLUMN IF NOT EXISTS recovery_hash TEXT
+  `)
+  await query(`
     CREATE TABLE IF NOT EXISTS files (
       id             UUID PRIMARY KEY,
       owner_id       TEXT NOT NULL,

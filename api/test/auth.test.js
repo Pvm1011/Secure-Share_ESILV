@@ -64,3 +64,22 @@ it('rejects unknown credentials and accounts requiring a second factor', async (
   query.mockResolvedValueOnce({ rows: [{ ...user, password_hash: await argon2.hash(input.password), two_factor_enabled: true }] })
   expect((await request(app).post('/api/auth/login').send(input)).status).toBe(403)
 })
+
+it('withholds the token for a wrong or already consumed authenticator code', async () => {
+  vi.stubEnv('MASTER_KEY', '01'.repeat(32))
+  const { encrypt, getMasterKey } = await import('../src/utils/crypto.js')
+  const { iv, tag, data } = encrypt(Buffer.from('12345678901234567890'), getMasterKey())
+  const row = { ...user, password_hash: await argon2.hash(input.password), two_factor_enabled: true, factor_seed: Buffer.concat([iv, tag, data]) }
+  vi.spyOn(Date, 'now').mockReturnValue(59000)
+  try {
+    for (const [code, rowCount, status] of [['xxxxxx', 0, 401], ['287082', 1, 200], ['287082', 0, 401]]) {
+      query.mockResolvedValueOnce({ rows: [row] })
+      if (code === '287082') query.mockResolvedValueOnce({ rowCount })
+      const res = await request(app).post('/api/auth/login').send({ ...input, code })
+      expect(res.status).toBe(status)
+      expect(Boolean(res.body.token)).toBe(status === 200)
+    }
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
