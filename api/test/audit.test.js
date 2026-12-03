@@ -4,7 +4,7 @@ import request from 'supertest'
 import fs from 'node:fs'
 import path from 'node:path'
 import logsRouter from '../src/routes/auto/logs.route.js'
-import { addAuditLog, readLogs } from '../src/services/audit.service.js'
+import { addAuditLog } from '../src/services/audit.service.js'
 
 const app = express()
 app.use(express.json())

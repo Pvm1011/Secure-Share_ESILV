@@ -10,11 +10,11 @@ import {
   createNotification
 } from '../../services/audit.service.js'
 
-const logs_router = express.Router()
-logs_router.use(express.json())
+const logsRouter = express.Router()
+logsRouter.use(express.json())
 
 // Middleware d'authentification par token Bearer
-function verifyTokenInline(req, res, next) {
+function verifyTokenInline (req, res, next) {
   const authHeader = req.headers.authorization
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Unauthorized: No token provided' })
@@ -25,7 +25,7 @@ function verifyTokenInline(req, res, next) {
 
 // AUDIT LOG : SHA-256
 
-logs_router.post('/api/audit', (req, res) => {
+logsRouter.post('/api/audit', (req, res) => {
   const { action, details } = req.body
 
   if (!action) {
@@ -42,11 +42,11 @@ logs_router.post('/api/audit', (req, res) => {
   })
 })
 
-logs_router.get('/api/audit', (_req, res) => {
+logsRouter.get('/api/audit', (_req, res) => {
   res.json(readLogs())
 })
 
-logs_router.get('/api/audit/verify', (_req, res) => {
+logsRouter.get('/api/audit/verify', (_req, res) => {
   const logs = readLogs()
   let previousHash = 'GENESIS'
 
@@ -77,10 +77,9 @@ logs_router.get('/api/audit/verify', (_req, res) => {
   })
 })
 
-
 // DETECTION DES ACTIVITES SUSPECTES
 
-logs_router.post('/api/activity', (req, res) => {
+logsRouter.post('/api/activity', (req, res) => {
   const { userId, action } = req.body
 
   if (userId === undefined || userId === null || !action) {
@@ -104,10 +103,9 @@ logs_router.post('/api/activity', (req, res) => {
   })
 })
 
-
 // CONSULTATION DES NOTIFICATIONS
 
-logs_router.get('/api/alerts', (req, res) => {
+logsRouter.get('/api/alerts', (req, res) => {
   let alerts = readAlerts()
 
   if (req.query.userId) {
@@ -119,7 +117,7 @@ logs_router.get('/api/alerts', (req, res) => {
   res.json(alerts)
 })
 
-logs_router.get('/api/alerts/unread-count', (req, res) => {
+logsRouter.get('/api/alerts/unread-count', (req, res) => {
   let alerts = readAlerts()
 
   if (req.query.userId) {
@@ -135,10 +133,9 @@ logs_router.get('/api/alerts/unread-count', (req, res) => {
   res.json({ unreadCount })
 })
 
-
 // GESTION DES NOTIFICATIONS
 
-logs_router.patch('/api/alerts/:id/read', (req, res) => {
+logsRouter.patch('/api/alerts/:id/read', (req, res) => {
   const alerts = readAlerts()
 
   const alert = alerts.find(
@@ -160,7 +157,7 @@ logs_router.patch('/api/alerts/:id/read', (req, res) => {
   })
 })
 
-logs_router.patch('/api/alerts/read-all', (req, res) => {
+logsRouter.patch('/api/alerts/read-all', (req, res) => {
   const alerts = readAlerts()
 
   alerts.forEach(alert => {
@@ -175,10 +172,9 @@ logs_router.patch('/api/alerts/read-all', (req, res) => {
   })
 })
 
-
 // GDPR : EXPORT ZIP (Via adm-zip)
 
-logs_router.get('/api/export', verifyTokenInline, (req, res) => {
+logsRouter.get('/api/export', verifyTokenInline, (req, res) => {
   const userId = req.user.id
 
   const user = users.find(
@@ -200,8 +196,8 @@ logs_router.get('/api/export', verifyTokenInline, (req, res) => {
     const jsonData = JSON.stringify(user, null, 2)
 
     // Ajout direct du fichier JSON en mémoire dans l'archive
-    zip.addFile("user-data.json", Buffer.from(jsonData, "utf8"))
-    
+    zip.addFile('user-data.json', Buffer.from(jsonData, 'utf8'))
+
     const zipBuffer = zip.toBuffer()
 
     res.setHeader('Content-Type', 'application/zip')
@@ -212,10 +208,9 @@ logs_router.get('/api/export', verifyTokenInline, (req, res) => {
   }
 })
 
-
 // TEST ROUTE
 
-logs_router.get('/api/logs-info', (_req, res) => {
+logsRouter.get('/api/logs-info', (_req, res) => {
   res.json({
     module: 'AXIS 4 - Security Monitoring & Compliance',
     availableTests: [
@@ -232,4 +227,4 @@ logs_router.get('/api/logs-info', (_req, res) => {
   })
 })
 
-export default logs_router
+export default logsRouter

@@ -31,19 +31,19 @@ export const users = [
   }
 ]
 
-export function readLogs() {
+export function readLogs () {
   return JSON.parse(fs.readFileSync(logFile, 'utf8'))
 }
 
-export function readAlerts() {
+export function readAlerts () {
   return JSON.parse(fs.readFileSync(alertsFile, 'utf8'))
 }
 
-export function writeAlerts(alerts) {
+export function writeAlerts (alerts) {
   fs.writeFileSync(alertsFile, JSON.stringify(alerts, null, 2))
 }
 
-export function addAuditLog(action, details = {}) {
+export function addAuditLog (action, details = {}) {
   const logs = readLogs()
 
   const previousHash = logs.length
@@ -69,7 +69,7 @@ export function addAuditLog(action, details = {}) {
   return event
 }
 
-export function createNotification(userId, action, ioInstance = null) {
+export function createNotification (userId, action, ioInstance = null) {
   const alert = {
     id: crypto.randomUUID(),
     userId,
@@ -92,7 +92,7 @@ export function createNotification(userId, action, ioInstance = null) {
   return alert
 }
 
-export function recordSecurityAlert(userId, action, details = {}, ioInstance = null) {
+export function recordSecurityAlert (userId, action, details = {}, ioInstance = null) {
   const alert = createNotification(userId, action, ioInstance)
   addAuditLog('SECURITY_ALERT', { ...details, userId, action, alertId: alert.id })
   return alert
